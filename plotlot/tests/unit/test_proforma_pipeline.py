@@ -100,13 +100,29 @@ class TestAdvResolution:
         assert pf.hard_costs == 350.0 * 1050.0  # 1 unit
         assert pf.soft_cost_pct == 22.0
 
-    def test_land_value_fallback_when_no_adv_anywhere(self):
-        """Last resort: comps land value, no regional default available."""
+    def test_no_residual_when_no_adv_anywhere(self):
+        """A comps LAND value is not a residual and must not be returned as one.
+
+        This test previously asserted ``pf.max_land_price == 250_000`` — the
+        comparable land value assigned straight onto the residual field. The two
+        are different quantities pointing in different directions: the residual is
+        what the development supports, the comp is what land sells for. Published
+        under the residual's label the chat echoed it as "what the deal supports,
+        not what land is listed at", which was the exact inverse of the number's
+        meaning, with no costs subtracted (GDV, hard, soft and margin were all
+        still zero because the pro forma had bailed out before pricing anything).
+
+        The land figure is not lost — it is carried, correctly labelled, as
+        ``valuation.estimated_land_value`` from the comps step.
+        """
         density = DensityAnalysis(max_units=3, governing_constraint="density", constraints=[])
         comps = CompAnalysis(estimated_land_value=250_000)
         pf = calculate_land_pro_forma(density=density, comps=comps)
-        assert pf.max_land_price == 250_000
-        assert pf.adv_source == "comps_land_value"
+
+        assert pf.max_land_price == 0.0, "a land comp must never become the residual"
+        assert pf.gross_development_value == 0.0
+        assert pf.adv_source == "comps_land_value", "provenance is still recorded"
+        assert any("not a residual" in note for note in pf.notes)
 
 
 class TestImpactFees:

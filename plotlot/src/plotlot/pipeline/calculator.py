@@ -15,6 +15,12 @@ from plotlot.observability.tracing import trace
 
 SQFT_PER_ACRE = 43_560
 
+#: Tolerance for snapping a unit count to an integer it is representationally
+#: adjacent to. See `_floor_units` -- absolute floor for small counts, relative
+#: term so it still exceeds double-precision error on large ones.
+_UNIT_EPSILON = 1e-9
+_UNIT_REL_EPSILON = 1e-12
+
 # Default residential floor-to-floor height (ft) used to translate a height limit
 # into a story count. Deliberately conservative — taller assumed stories yield
 # *fewer* stories and thus fewer units, the safe direction for a max-offer tool.
@@ -85,6 +91,31 @@ def parse_lot_dimensions(dims: str) -> tuple[float | None, float | None]:
     if not m:
         return None, None
     return float(m.group(1)), float(m.group(2))
+
+
+def _floor_units(raw: float) -> int:
+    """Floor a unit count, without losing a unit to floating-point representation.
+
+    Density (u/ac) and minimum-lot-area (sqft/DU) are two encodings of ONE limit,
+    and the calculator applies both, then takes the lowest. Computed in binary
+    floating point the two forms of the same rule do not always land on the same
+    side of an integer:
+
+        2.8 u/ac x (108,900 / 43,560)  = 7.0
+        108,900 / (43,560 / 2.8)       = 6.999999999999999
+
+    `math.floor` then returns 7 and 6, `min()` picks 6, and the parcel silently
+    loses a dwelling unit. Nothing in the output shows this happened -- the
+    formula string renders "= 7.00" at two decimal places either way, so the
+    governing constraint reads as arithmetically correct while being wrong.
+
+    The epsilon is scaled so it stays below representation error at any realistic
+    magnitude while remaining far too small to promote a genuine near-miss: a lot
+    would have to sit within a part in 10^12 of the exact threshold, which is
+    sub-micron on a residential parcel. This recovers the exact answer rather
+    than rounding in the developer's favour.
+    """
+    return max(0, math.floor(raw + max(_UNIT_EPSILON, abs(raw) * _UNIT_REL_EPSILON)))
 
 
 def _reconcile_density(
@@ -228,7 +259,7 @@ def calculate_max_units(
         constraints.append(
             ConstraintResult(
                 name="density",
-                max_units=max(0, math.floor(raw)),
+                max_units=_floor_units(raw),
                 raw_value=raw,
                 formula=(f"{effective_density:g} units/acre x {lot_acres:.4f} acres = {raw:.2f}"),
             )
@@ -240,7 +271,7 @@ def calculate_max_units(
         constraints.append(
             ConstraintResult(
                 name="min_lot_area",
-                max_units=max(0, math.floor(raw)),
+                max_units=_floor_units(raw),
                 raw_value=raw,
                 formula=(
                     f"{lot_size_sqft:,.0f} sqft / {effective_min_lot:,.0f} sqft/unit = {raw:.2f}"
@@ -260,7 +291,7 @@ def calculate_max_units(
         constraints.append(
             ConstraintResult(
                 name="floor_area_ratio",
-                max_units=max(0, math.floor(raw)),
+                max_units=_floor_units(raw),
                 raw_value=raw,
                 formula=(
                     f"FAR {params.far:g} x {lot_size_sqft:,.0f} sqft = "
@@ -291,7 +322,7 @@ def calculate_max_units(
         constraints.append(
             ConstraintResult(
                 name="buildable_envelope",
-                max_units=max(0, math.floor(raw)),
+                max_units=_floor_units(raw),
                 raw_value=raw,
                 formula=(
                     f"({buildable_sqft:,.0f} sqft buildable x {stories} stories) / "

@@ -129,14 +129,26 @@ def calculate_land_pro_forma(
     # Determine ADV per unit + provenance
     adv, adv_source = _resolve_adv(adv_per_unit, comps, cost_model)
     if adv is None or adv <= 0:
-        # Fall back to estimated land value / units if available
         if comps and comps.estimated_land_value > 0:
+            # A comps land value is NOT a residual and must not be reported as
+            # one. The residual is what the development supports; the comp value
+            # is what land sells for. Assigning it to `max_land_price` published
+            # it under the label "max land price (residual)" and the chat echoed
+            # it as "what the deal supports, not what land is listed at" — which
+            # is the exact opposite of what the number was. No costs had been
+            # subtracted; GDV, hard, soft and margin were all still zero.
+            #
+            # The figure itself is not lost: it is already carried, correctly
+            # labelled, as `valuation.estimated_land_value` from the comps step.
+            # Leaving the residual unset makes the downstream echo abstain, which
+            # is the honest outcome when no development math was possible.
             pf.adv_source = "comps_land_value"
             pf.notes.append(
-                f"No ADV per unit — estimated land value from comps: "
-                f"${comps.estimated_land_value:,.0f}"
+                f"No residual could be computed: no after-development value per unit "
+                f"was available. Comparable land sales imply "
+                f"${comps.estimated_land_value:,.0f} for this parcel — that is a LAND "
+                f"COMP, not a residual, and it reflects no development costs."
             )
-            pf.max_land_price = comps.estimated_land_value
             return pf
         pf.notes.append(
             "Cannot calculate full pro forma: no ADV per unit available. "

@@ -296,18 +296,42 @@ def _format_grounded_analysis(report) -> dict:
         valuation["adv_source"] = comps.adv_source or "regional_default"
         valuation["comp_confidence"] = round(comps.confidence, 2)
     if pf is not None:
-        valuation["max_land_price_residual"] = _round(pf.max_land_price)
-        valuation["gross_development_value"] = _round(pf.gross_development_value)
-        valuation["impact_fees_per_unit"] = _round(pf.impact_fees_per_unit)
+        # A pro forma can return WITHOUT pricing anything: no after-development
+        # value per unit was available, so it stopped before GDV and every cost
+        # line is still zero. Emitting those zeros stated "max land price: $0" --
+        # a claim that the parcel supports no land cost at all -- and rendered a
+        # hard-cost basis line for costs that were never computed or subtracted.
+        # `$0` is not a missing value; it is a false one, and this is the same
+        # trap `estimated_land_value` above already guards against.
+        priced = (pf.gross_development_value or 0) > 0
+        valuation["max_land_price_residual"] = _round(pf.max_land_price) if priced else None
+        valuation["gross_development_value"] = (
+            _round(pf.gross_development_value) if priced else None
+        )
+        if not priced:
+            # Name the cause. "Not available" alone leaves the reader unable to
+            # tell an uncovered market from a broken provider.
+            valuation["residual_basis"] = (
+                "No residual could be computed: no after-development value per unit was "
+                "available for this market, so no cost stack was built. Do not state a "
+                "max land price. Any land figure below is a comparable-sales land value, "
+                "which reflects no development costs and is NOT a residual."
+            )
+        # 0.0 means "no fee schedule was resolved for this market", not "this
+        # jurisdiction charges nothing". Rendered, it read "Impact fees/unit: $0
+        # [coarse regional aggregate]" -- an affirmative claim of a free permit.
+        valuation["impact_fees_per_unit"] = (
+            _round(pf.impact_fees_per_unit) if (pf.impact_fees_per_unit or 0) > 0 else None
+        )
         # Full residual COST STACK. The narrator otherwise reconstructed this from the
         # inputs and got it wrong — it multiplied $/sf by the LOT area instead of the
         # buildable area, and dropped soft costs and builder margin entirely, so its
         # listed costs didn't reconcile to the (correct) residual. Surface the exact
         # computed line items so every breakdown is read, not re-derived.
-        valuation["hard_costs"] = _round(pf.hard_costs)
-        valuation["soft_costs"] = _round(pf.soft_costs)
-        valuation["builder_margin"] = _round(pf.builder_margin)
-        valuation["impact_fees_total"] = _round(pf.impact_fees)
+        valuation["hard_costs"] = _round(pf.hard_costs) if priced else None
+        valuation["soft_costs"] = _round(pf.soft_costs) if priced else None
+        valuation["builder_margin"] = _round(pf.builder_margin) if priced else None
+        valuation["impact_fees_total"] = _round(pf.impact_fees) if priced else None
         if pf.gross_development_value and pf.max_land_price is not None:
             valuation["residual_formula"] = (
                 f"GDV ${_round(pf.gross_development_value):,.0f} "
@@ -317,7 +341,10 @@ def _format_grounded_analysis(report) -> dict:
                 f"− impact fees ${_round(pf.impact_fees):,.0f} "
                 f"= max land ${_round(pf.max_land_price):,.0f}"
             )
-        if pf.max_units and pf.avg_unit_size_sqft and pf.construction_cost_psf:
+        # `priced` gates this too: pf.max_units is set before the pro forma bails
+        # out, so without it the basis line rendered a cost breakdown for hard
+        # costs that were still zero and had been subtracted from nothing.
+        if priced and pf.max_units and pf.avg_unit_size_sqft and pf.construction_cost_psf:
             valuation["hard_cost_basis"] = (
                 f"hard costs = {pf.max_units} units × {pf.avg_unit_size_sqft:,.0f} sqft/unit "
                 f"× ${pf.construction_cost_psf:,.0f}/sf (BUILDABLE area — never the lot area)"
@@ -351,11 +378,20 @@ def _format_grounded_analysis(report) -> dict:
                 # leave impact_fees_per_unit as the residual's conservative all-in so the
                 # offer is never optimistically understated.
                 valuation["itemized_city_dif_per_unit"] = dif_total
+                # The all-in figure can legitimately be absent (no cost model
+                # resolved a fee for this market), so the sentence describing what
+                # the residual budgets has to be built from what actually exists.
+                all_in = valuation.get("impact_fees_per_unit")
+                budgets = (
+                    f"The residual budgets a conservative ${all_in:,.0f}/unit all-in"
+                    if all_in
+                    else "No all-in fee figure was resolved for this market, so the "
+                    "residual budgets no separate allowance"
+                )
                 valuation["impact_fees_basis"] = (
                     f"{fee_schedule.source}{eff}. Verified City DIFs total "
-                    f"${dif_total:,.0f}/unit (the itemized line items below). The residual "
-                    f"budgets a conservative ${valuation['impact_fees_per_unit']:,.0f}/unit "
-                    "all-in because RTCIP (SANDAG), school (SDUSD), and water/sewer capacity "
+                    f"${dif_total:,.0f}/unit (the itemized line items below). {budgets} "
+                    "because RTCIP (SANDAG), school (SDUSD), and water/sewer capacity "
                     "fees are separate and not itemized here. Cite the verified DIF line "
                     "items; present the rest as additional separate fees — never invent amounts."
                 )
@@ -368,7 +404,7 @@ def _format_grounded_analysis(report) -> dict:
         valuation["adv_per_unit"] = _round(pf.adv_per_unit)
         # Pre-format the exit value unambiguously so the narrator can't read the
         # PER-UNIT ADV as a project total (it did: "$750,000 total ($125k/unit)").
-        if pf.adv_per_unit and density is not None and density.max_units:
+        if priced and pf.adv_per_unit and density is not None and density.max_units:
             valuation["exit_value_formula"] = (
                 f"{density.max_units} units x ${_round(pf.adv_per_unit):,.0f}/unit "
                 f"(ADV per unit) = ${_round(pf.gross_development_value):,.0f} gross "
@@ -385,6 +421,13 @@ def _format_grounded_analysis(report) -> dict:
                 "The residual, max land price and sensitivity grid are all built on it. "
                 "Attribute it to the user; never cite it as a PlotLot comp or as market "
                 "evidence."
+            )
+        elif valuation["adv_source"] == "comps_land_value":
+            valuation["adv_basis"] = (
+                "No after-development value per unit was available, so no exit value and "
+                "no residual exist for this parcel. The land figure comes from comparable "
+                "LAND sales and reflects no development costs — never present it as a "
+                "residual or as the most a project can pay."
             )
         elif valuation["adv_source"] != "comps":
             basis = (
