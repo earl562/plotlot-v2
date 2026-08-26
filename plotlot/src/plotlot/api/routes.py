@@ -1338,16 +1338,42 @@ async def cost_dashboard():
 
 @router.delete("/admin/cache/{address}")
 async def delete_cache_entry(address: str):
-    """Delete a single cached report by address."""
+    """Delete the cached report for the parcel this address names.
+
+    Resolves the address through the alias table first, because the cached row
+    for a parcel may have been created under a DIFFERENT spelling of the same
+    address. Deleting only on the address key meant an operator busting the cache
+    for "1233 Hueneme Street" left the row stored as "1233 hueneme st" in place,
+    and the next lookup still served the stale report they were trying to clear.
+
+    Also scoped to the caller's workspace. It previously deleted across every
+    tenant, which the intended row-level security would have prevented — but that
+    is still inert in production (``neondb_owner`` holds ``BYPASSRLS``), so the
+    predicate belongs in the query rather than in an assumption about the role.
+    """
     from plotlot.api.cache import normalize_address
+    from plotlot.security.context import current_tenant_id
     from plotlot.storage.models import ReportCache
-    from sqlalchemy import delete as sql_delete
+    from plotlot.storage.parcel_identity import resolve_alias
+    from sqlalchemy import delete as sql_delete, or_
 
     normalized = normalize_address(address)
+    known_parcel = await resolve_alias(address)
+    # OR rather than either/or: a parcel can have a row keyed on its identity AND
+    # older rows written before that column existed. Clearing the cache has to
+    # clear all of them, or the operator repeats the request and it still fails.
+    identity_clause = (
+        or_(ReportCache.parcel_key == known_parcel, ReportCache.address_normalized == normalized)
+        if known_parcel
+        else ReportCache.address_normalized == normalized
+    )
     session = await get_session()
     try:
         result = await session.execute(
-            sql_delete(ReportCache).where(ReportCache.address_normalized == normalized)
+            sql_delete(ReportCache).where(
+                ReportCache.workspace_id == current_tenant_id(),
+                identity_clause,
+            )
         )
         await session.commit()
         deleted = result.rowcount  # type: ignore[attr-defined]

@@ -41,20 +41,44 @@ def test_normalize_address_same_result_for_variants():
 
 @pytest.fixture
 def _mock_db(monkeypatch):
-    """Monkeypatch get_session to return a controllable async session."""
+    """Monkeypatch get_session to return a controllable async session.
+
+    Also neutralises the parcel-alias lookups. They open their own session in
+    `storage.parcel_identity`, so an unpatched test would attempt a real
+    connection; and these tests are about `analysis_type` keying, not identity.
+    Stubbing `resolve_alias` to None exercises the address fallback path, which
+    is what every one of these tests was written against.
+    """
     session = AsyncMock()
     session.close = AsyncMock()
     monkeypatch.setattr("plotlot.api.cache.get_session", AsyncMock(return_value=session))
+    monkeypatch.setattr("plotlot.api.cache.resolve_alias", AsyncMock(return_value=None))
+    monkeypatch.setattr("plotlot.api.cache.record_alias", AsyncMock(return_value=None))
     return session
+
+
+def _select_result(row=None):
+    """A mocked SQLAlchemy Result for the cache's `.scalars().first()` call.
+
+    The cache reads with `.scalars().first()` rather than `.scalar_one_or_none()`:
+    rows written before parcel_key existed can share a parcel, and a cache read
+    must never raise MultipleResultsFound at a caller it could have served.
+    `scalar_one_or_none` is stubbed too so a partial revert fails loudly here
+    instead of silently returning a truthy MagicMock.
+    """
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.first.return_value = row
+    result.scalars.return_value = scalars
+    result.scalar_one_or_none.return_value = row
+    return result
 
 
 @pytest.mark.asyncio
 async def test_get_cached_report_passes_analysis_type_to_query(_mock_db):
     """get_cached_report must include analysis_type in the WHERE clause."""
     # Simulate a cache miss so we can inspect the execute call
-    result_mock = MagicMock()
-    result_mock.scalar_one_or_none.return_value = None
-    _mock_db.execute = AsyncMock(return_value=result_mock)
+    _mock_db.execute = AsyncMock(return_value=_select_result(None))
 
     await get_cached_report("123 Main St", analysis_type="datacenter")
 
@@ -68,9 +92,7 @@ async def test_get_cached_report_passes_analysis_type_to_query(_mock_db):
 @pytest.mark.asyncio
 async def test_get_cached_report_default_is_residential(_mock_db):
     """Default analysis_type must be 'residential' for backward compat."""
-    result_mock = MagicMock()
-    result_mock.scalar_one_or_none.return_value = None
-    _mock_db.execute = AsyncMock(return_value=result_mock)
+    _mock_db.execute = AsyncMock(return_value=_select_result(None))
 
     await get_cached_report("123 Main St")
 
@@ -88,10 +110,8 @@ async def test_get_cached_report_returns_hit(_mock_db):
 
     # First execute (SELECT) returns the cached row;
     # second execute (UPDATE hit_count) returns a dummy result.
-    select_result = MagicMock()
-    select_result.scalar_one_or_none.return_value = cached_row
     update_result = MagicMock()
-    _mock_db.execute = AsyncMock(side_effect=[select_result, update_result])
+    _mock_db.execute = AsyncMock(side_effect=[_select_result(cached_row), update_result])
     _mock_db.commit = AsyncMock()
 
     result = await get_cached_report("123 Main St", analysis_type="residential")
@@ -109,9 +129,7 @@ async def test_get_cached_report_returns_hit(_mock_db):
 async def test_cache_report_passes_analysis_type_on_insert(_mock_db):
     """cache_report must persist analysis_type when inserting a new row."""
     # Simulate no existing row (cache miss on SELECT)
-    select_result = MagicMock()
-    select_result.scalar_one_or_none.return_value = None
-    _mock_db.execute = AsyncMock(return_value=select_result)
+    _mock_db.execute = AsyncMock(return_value=_select_result(None))
     _mock_db.add = MagicMock()
     _mock_db.commit = AsyncMock()
 
@@ -130,9 +148,7 @@ async def test_cache_report_passes_analysis_type_on_insert(_mock_db):
 @pytest.mark.asyncio
 async def test_cache_report_default_analysis_type_is_residential(_mock_db):
     """Default analysis_type in cache_report is 'residential'."""
-    select_result = MagicMock()
-    select_result.scalar_one_or_none.return_value = None
-    _mock_db.execute = AsyncMock(return_value=select_result)
+    _mock_db.execute = AsyncMock(return_value=_select_result(None))
     _mock_db.add = MagicMock()
     _mock_db.commit = AsyncMock()
 
