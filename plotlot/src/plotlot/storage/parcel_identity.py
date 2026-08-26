@@ -33,21 +33,31 @@ async def resolve_alias(address: str) -> str | None:
     Returns ``None`` for a spelling never seen before — which is not a failure,
     just the first sighting. The caller falls back to the address key and records
     the alias once the pipeline has resolved a parcel number.
+
+    Never raises into the caller, for the same reason ``record_alias`` does not:
+    this is a lookup optimisation layered on a path that is correct without it.
+    A missing ``parcel_aliases`` table — a deploy that has not yet run migration
+    020 — must degrade to the previous address-keyed behaviour, not fail an
+    analysis. Returning ``None`` is exactly that fallback.
     """
     normalized = normalize_address(address)
     if not normalized:
         return None
-    session = await get_session()
     try:
-        result = await session.execute(
-            select(ParcelAlias.parcel_key).where(
-                ParcelAlias.workspace_id == current_tenant_id(),
-                ParcelAlias.address_normalized == normalized,
+        session = await get_session()
+        try:
+            result = await session.execute(
+                select(ParcelAlias.parcel_key).where(
+                    ParcelAlias.workspace_id == current_tenant_id(),
+                    ParcelAlias.address_normalized == normalized,
+                )
             )
-        )
-        return result.scalar_one_or_none()
-    finally:
-        await session.close()
+            return result.scalar_one_or_none()
+        finally:
+            await session.close()
+    except Exception:
+        logger.warning("Parcel alias lookup failed for %r", address[:80], exc_info=True)
+        return None
 
 
 async def record_alias(address: str, parcel_key: str) -> None:
