@@ -14,6 +14,7 @@ from plotlot.api.schemas import SaveAnalysisRequest, SavedAnalysisResponse
 from plotlot.storage.db import get_session
 from plotlot.storage.models import PortfolioEntry
 from plotlot.security.context import current_tenant_id
+from plotlot.pipeline.trust import assess_by_right_trust_mapping
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,15 @@ def _row_to_response(row: PortfolioEntry) -> SavedAnalysisResponse:
 
     density = report_data.get("density_analysis")
     max_units = density.get("max_units") if density else None
+
+    # Re-gate on READ, not only on write. A portfolio entry is a stored snapshot,
+    # and rows saved before the withholding gate existed still carry a unit count
+    # computed for a parcel whose district was never determined. Applying the
+    # verdict here means history stops asserting a number the live pipeline now
+    # refuses -- and a portfolio list is exactly where a stale count gets compared
+    # against a fresh one and quietly believed.
+    if assess_by_right_trust_mapping(report_data).dependent_outputs_withheld:
+        max_units = None
 
     # Convert dict to ZoningReportResponse
     report = ZoningReportResponse.model_validate(report_data)
