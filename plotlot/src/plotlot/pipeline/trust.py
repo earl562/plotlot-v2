@@ -40,7 +40,9 @@ transport applies it to its own payload shape via ``WITHHELD_GROUNDING_KEYS``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from plotlot.core.types import ZoningReport
 
@@ -155,17 +157,59 @@ def assess_by_right_trust(report: ZoningReport) -> ByRightTrust:
     augmentation steps that finish at different points in different pipelines.
     """
     pr = report.property_record
-    lot_source = (pr.lot_size_source if pr else "") or ""
     terrain = report.terrain
     ev = report.extraction_verification
+    return _assess(
+        zoning_district=report.zoning_district or "",
+        zoning_source=report.zoning_source or "",
+        lot_source=(pr.lot_size_source if pr else "") or "",
+        slope_measured=terrain is not None,
+        slope_constrained=bool(terrain and terrain.slope_constrained),
+        extraction_provisional=bool(ev and ev.offer_is_provisional),
+    )
 
-    zoning_confirmed = (report.zoning_source or "") == "gis"
-    zoning_determined = bool(report.zoning_district)
+
+def assess_by_right_trust_mapping(report: Mapping[str, Any]) -> ByRightTrust:
+    """The same verdict, read from a SERIALISED report.
+
+    Some surfaces never hold a ``ZoningReport``: the PDF deal paper is handed
+    ``ZoningReportResponse.model_dump()``, and the SSE route works on
+    ``asdict(report)``. Without this they each re-derived trust from whatever
+    field was nearest to hand — the PDF used bare
+    ``extraction_verification.offer_is_provisional``, the exact weak test this
+    module was created to replace, so a parcel with no district at all printed
+    "MAX OFFER (RESIDUAL)" on a document handed to a seller.
+
+    One rule, two adapters. Adding a third shape means adding an adapter here,
+    never re-deriving the verdict at the call site.
+    """
+    record = report.get("property_record") or {}
+    terrain = report.get("terrain")
+    verification = report.get("extraction_verification") or {}
+    return _assess(
+        zoning_district=str(report.get("zoning_district") or ""),
+        zoning_source=str(report.get("zoning_source") or ""),
+        lot_source=str((record or {}).get("lot_size_source") or ""),
+        slope_measured=bool(terrain),
+        slope_constrained=bool((terrain or {}).get("slope_constrained")),
+        extraction_provisional=bool((verification or {}).get("offer_is_provisional")),
+    )
+
+
+def _assess(
+    *,
+    zoning_district: str,
+    zoning_source: str,
+    lot_source: str,
+    slope_measured: bool,
+    slope_constrained: bool,
+    extraction_provisional: bool,
+) -> ByRightTrust:
+    """The verdict itself, over primitives, so every shape reaches one answer."""
+    zoning_confirmed = zoning_source == "gis"
+    zoning_determined = bool(zoning_district)
     lot_confirmed = lot_source == "assessor"
     lot_estimated = lot_source == "geometry"
-    slope_measured = terrain is not None
-    slope_constrained = bool(terrain and terrain.slope_constrained)
-    extraction_provisional = bool(ev and ev.offer_is_provisional)
 
     # Only the GATING conditions produce a reason. An unknown-provenance lot or an
     # unmeasured slope is a gap in what we know, not a defect in the count, and

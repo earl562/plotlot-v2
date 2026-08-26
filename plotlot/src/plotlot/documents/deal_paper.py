@@ -31,6 +31,11 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from plotlot.pipeline.trust import (
+    WITHHELD_PROFORMA_KEYS,
+    assess_by_right_trust_mapping,
+)
+
 logger = logging.getLogger(__name__)
 
 # Warm Cartography brand palette
@@ -71,13 +76,34 @@ def _fmt_range(low: Any, high: Any) -> str:
 
 def generate_deal_paper_pdf(report: dict) -> bytes:
     """Generate a one-page investment memo PDF from a zoning report dict."""
-    density = report.get("density_analysis") or {}
+    density = dict(report.get("density_analysis") or {})
     comps = report.get("comp_analysis") or {}
-    pf = report.get("pro_forma") or {}
+    pf = dict(report.get("pro_forma") or {})
     risk = report.get("site_risk") or {}
     prop = report.get("property_record") or {}
     verification = report.get("extraction_verification") or {}
-    provisional = bool(verification.get("offer_is_provisional"))
+
+    # The composite verdict, from the one module that owns it. This used to read
+    # `verification.offer_is_provisional` directly — the weak test that
+    # pipeline/trust.py was created to replace — so an estimated lot, a
+    # constrained slope, or NO DETERMINED DISTRICT all printed
+    # "MAX OFFER (RESIDUAL)" on a document that gets handed to a seller. A third
+    # transport with its own trust logic is the exact split that module exists to
+    # remove, and this is the transport that produces a durable artifact.
+    trust = assess_by_right_trust_mapping(report)
+    provisional = trust.is_provisional
+
+    if trust.dependent_outputs_withheld:
+        # No district means no verified density rule, so the count and every
+        # figure scaled from it are abstained. The memo renders them as absent
+        # (they already fall back to an em dash) rather than printing an offer
+        # nobody computed. Withholding here as well as upstream is deliberate:
+        # this function is handed a caller-supplied dict and cannot assume the
+        # caller applied the gate.
+        density["max_units"] = None
+        pf["max_units"] = None
+        for _key in WITHHELD_PROFORMA_KEYS:
+            pf[_key] = None
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -146,7 +172,16 @@ def generate_deal_paper_pdf(report: dict) -> bytes:
     def _hero_cell(label: str, value: str) -> list:
         return [Paragraph(label, hero_label_style), Paragraph(f"<b>{value}</b>", hero_value_style)]
 
-    offer_label = "MAX OFFER (PROVISIONAL)" if provisional else "MAX OFFER (RESIDUAL)"
+    # Three states, not two. "PROVISIONAL" means we believe this softly;
+    # an abstention means we have no basis to state it at all, and reading
+    # the first where the second applies is what makes a withheld figure
+    # look merely cautious.
+    if trust.dependent_outputs_withheld:
+        offer_label = "MAX OFFER (NOT AVAILABLE)"
+    elif provisional:
+        offer_label = "MAX OFFER (PROVISIONAL)"
+    else:
+        offer_label = "MAX OFFER (RESIDUAL)"
     hero_data = [
         [
             _hero_cell(offer_label, _fmt_money(max_offer)),
