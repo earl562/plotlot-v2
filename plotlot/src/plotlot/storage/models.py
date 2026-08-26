@@ -279,7 +279,20 @@ class WorkspaceMember(Base):
 
 
 class ServicePrincipal(Base):
-    """Tenant-scoped non-human identity with an explicitly bounded action set."""
+    """Tenant-scoped non-human identity with an explicitly bounded action set.
+
+    **The credential a customer's system actually holds.** Service-principal
+    JWTs are capped at 15 minutes by ``service_principal_max_ttl_seconds``, which
+    is deliberate and also means a JWT cannot BE the stored credential — nobody
+    can redeploy their integration every quarter hour. The long-lived half is the
+    secret below; a machine exchanges it for a short-lived token, so the thing
+    that travels on every request is always near-expiry and narrowly scoped.
+
+    The secret is stored only as a salted hash. It is shown once, at creation or
+    rotation, and cannot be recovered afterwards — a store that can print a
+    customer's credential back to anyone who reads the database is a breach
+    waiting for an audience.
+    """
 
     __tablename__ = "service_principals"
 
@@ -295,6 +308,16 @@ class ServicePrincipal(Base):
     created_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    #: scrypt hash of the client secret, hex. Nullable so rows created before the
+    #: exchange existed keep working as pure identity records — they simply cannot
+    #: authenticate until rotated, which is the correct posture for a credential
+    #: nobody ever issued.
+    secret_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    #: Per-principal random salt, hex. Never reused across rotations.
+    secret_salt: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: Observability for the customer: "is this key still in use?" is the first
+    #: question asked before revoking one.
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Project(Base):

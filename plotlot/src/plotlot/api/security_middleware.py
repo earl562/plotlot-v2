@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from http import HTTPMethod
 from typing import cast
 
@@ -7,12 +8,13 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
-from plotlot.api.auth import get_current_user
+from plotlot.api.auth import actor_is_service_principal, get_current_user
 from plotlot.api.auth_types import Actor, Capability, IdentityRole
 from plotlot.api.route_policy import capability_for_route
 from plotlot.config import settings
 from plotlot.security.context import reset_tenant, set_tenant
 from plotlot.security.membership import resolve_actor_membership
+from plotlot.security.service_principal_store import resolve_active_principal
 
 
 RequestUser = dict[str, str | None | frozenset[Capability]]
@@ -80,9 +82,7 @@ def _tenant_values(value: JsonValue) -> set[str]:
                 for key in ("workspace_id", "tenant_id")
                 if isinstance((item := mapping.get(key)), str)
             }
-            return direct.union(
-                *(_tenant_values(item) for item in mapping.values())
-            )
+            return direct.union(*(_tenant_values(item) for item in mapping.values()))
         case list() as items:
             return set().union(*(_tenant_values(item) for item in items))
         case str() | int() | float() | bool() | None:
@@ -96,26 +96,14 @@ def _server_derived_fields(
 ) -> set[str]:
     match value:
         case dict() as mapping:
-            direct = set(
-                _SERVER_DERIVED_FIELDS.difference({"role"}).intersection(mapping)
-            )
-            if "role" in mapping and (
-                is_root or _ROLE_CONTEXT_FIELDS.intersection(mapping)
-            ):
+            direct = set(_SERVER_DERIVED_FIELDS.difference({"role"}).intersection(mapping))
+            if "role" in mapping and (is_root or _ROLE_CONTEXT_FIELDS.intersection(mapping)):
                 direct.add("role")
             return direct.union(
-                *(
-                    _server_derived_fields(item, is_root=False)
-                    for item in mapping.values()
-                )
+                *(_server_derived_fields(item, is_root=False) for item in mapping.values())
             )
         case list() as items:
-            return set().union(
-                *(
-                    _server_derived_fields(item, is_root=False)
-                    for item in items
-                )
-            )
+            return set().union(*(_server_derived_fields(item, is_root=False) for item in items))
         case str() | int() | float() | bool() | None:
             return set()
 
@@ -143,13 +131,42 @@ async def authorize_request(request: Request, call_next: CallNext) -> Response:
     token = set_tenant(actor.tenant_id)
     try:
         if settings.auth_enabled:
-            persisted_actor = await resolve_actor_membership(actor)
-            if persisted_actor is None:
-                return JSONResponse(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    content={"detail": "Active tenant membership required"},
+            if actor_is_service_principal(actor):
+                # A machine identity is not a member of anything, so the
+                # membership lookup would reject every valid token. It is checked
+                # against its own registry instead — and checked on EVERY request,
+                # not only at issuance: a token stays cryptographically valid for
+                # up to 15 minutes after the principal behind it is revoked, and a
+                # live lookup is what makes revocation take effect now rather than
+                # at expiry.
+                #
+                # Capabilities are NOT re-derived here. They were fixed when the
+                # token was signed, and the registry may since have been widened;
+                # honouring the wider set would silently upgrade a token that was
+                # issued narrower than the principal now allows.
+                principal = await resolve_active_principal(
+                    tenant_id=actor.tenant_id, principal_id=actor.user_id
                 )
-            actor = persisted_actor
+                if principal is None:
+                    return JSONResponse(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        content={"detail": "Service principal is revoked or expired"},
+                    )
+                # The intersection, so revoking an action on the principal takes
+                # effect immediately even while an older, broader token is live.
+                allowed = frozenset(principal.allowed_actions)
+                actor = replace(
+                    actor,
+                    capabilities=frozenset(c for c in actor.capabilities if c.value in allowed),
+                )
+            else:
+                persisted_actor = await resolve_actor_membership(actor)
+                if persisted_actor is None:
+                    return JSONResponse(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        content={"detail": "Active tenant membership required"},
+                    )
+                actor = persisted_actor
         if capability not in actor.capabilities:
             return JSONResponse(
                 status_code=status.HTTP_403_FORBIDDEN,

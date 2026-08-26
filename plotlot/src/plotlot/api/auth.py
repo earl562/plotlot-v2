@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from functools import lru_cache
 from typing import TypedDict
@@ -25,6 +26,8 @@ from plotlot.api.service_auth import (
     verify_service_principal_token,
 )
 from plotlot.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class _JWKS(TypedDict):
@@ -175,14 +178,98 @@ def _configured_verifier() -> ClerkJWTVerifier:
     )
 
 
+#: Marks an Actor as a machine identity rather than a person. Read by the
+#: middleware, which must resolve a service principal against `service_principals`
+#: and NOT against `workspace_members` — a service principal is not a member of
+#: anything, and sending it down the membership path rejects every valid token.
+SERVICE_PRINCIPAL_USER_PREFIX = "sp_"
+
+
+def actor_is_service_principal(actor: Actor) -> bool:
+    """True when this identity is a machine, not a person."""
+    return actor.user_id.startswith(SERVICE_PRINCIPAL_USER_PREFIX)
+
+
+def _service_principal_actor(token: str) -> Actor | None:
+    """Verify a service-principal bearer token and map it onto an Actor.
+
+    Capabilities come from the token's OWN action list, not from a role. A role
+    is a bundle chosen for a person; a service principal exists precisely to hold
+    a narrower set than any role offers, and widening it to the nearest role
+    would hand an integration permissions nobody granted it.
+
+    The tenant is read from the signed token. `verify_service_principal_token`
+    takes a scope to assert an expected tenant, which is the right shape for a
+    service-to-service call where the caller already knows whose data it is
+    acting on; on an inbound request there is no such prior, so the token's own
+    signed tenant is adopted. The signature is what makes that safe — a forged
+    tenant_id requires the signing key.
+    """
+    try:
+        unverified = jwt.decode(token, options={"verify_signature": False})
+    except jwt.InvalidTokenError:
+        return None
+    if unverified.get("token_type") != "service_principal":
+        return None
+    tenant_id = unverified.get("tenant_id")
+    actions = unverified.get("actions")
+    if not isinstance(tenant_id, str) or not isinstance(actions, list):
+        return None
+
+    # Every action the token claims, checked against the signature exactly once.
+    # `verify_service_principal_token` authorises ONE action per call, so asking
+    # it about an action the token already claims yields a verified claim set
+    # without ever widening it.
+    probe_action = next((a for a in actions if isinstance(a, str)), None)
+    if probe_action is None:
+        return None
+    try:
+        claims = verify_service_principal_token(
+            token,
+            ServicePrincipalScope(tenant_id=tenant_id, required_action=probe_action),
+        )
+    except jwt.InvalidTokenError:
+        return None
+
+    capabilities: set[Capability] = set()
+    for action in claims.actions:
+        try:
+            capabilities.add(Capability(action))
+        except ValueError:
+            # An action that is not a known capability grants nothing. Ignored
+            # rather than rejected, so adding a capability to the enum later
+            # cannot retroactively invalidate tokens already in the wild.
+            logger.debug("Service principal claims unknown action %r", action)
+    if not capabilities:
+        return None
+
+    return Actor(
+        user_id=claims.principal_id,
+        tenant_id=claims.tenant_id,
+        # VIEWER is the floor, not a grant: capabilities are supplied explicitly
+        # above and the role is never consulted to widen them.
+        role=IdentityRole.VIEWER,
+        capabilities=frozenset(capabilities),
+        email=None,
+    )
+
+
 async def authenticate_request(
     request: Request,
     verifier: ClerkJWTVerifier,
 ) -> Actor | None:
-    """Authenticate exclusively from a verified Authorization bearer token."""
+    """Authenticate exclusively from a verified Authorization bearer token.
+
+    Two credential kinds reach this, and they are tried in order of specificity:
+    a service-principal token self-identifies via `token_type`, so it is checked
+    first and a Clerk session token can never be mistaken for one.
+    """
     scheme, separator, token = request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() != "bearer" or separator != " " or not token:
         return None
+    service_actor = _service_principal_actor(token)
+    if service_actor is not None:
+        return service_actor
     try:
         return verifier.verify(token)
     except jwt.InvalidTokenError:
@@ -214,11 +301,13 @@ async def require_auth(
 
 
 __all__ = [
+    "SERVICE_PRINCIPAL_USER_PREFIX",
     "Capability",
     "ClerkJWTVerifier",
     "IdentityRole",
     "ServicePrincipalClaims",
     "ServicePrincipalScope",
+    "actor_is_service_principal",
     "authenticate_request",
     "capabilities_for_role",
     "get_current_user",

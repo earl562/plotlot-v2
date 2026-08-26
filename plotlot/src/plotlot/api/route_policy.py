@@ -22,6 +22,20 @@ def capability_for_route(method: str, path: str) -> Capability | None:
         return None
     if path == "/api/v1/stripe/webhook":
         return None
+    # The service-principal token exchange, like the Stripe webhook, has no prior
+    # actor: the credential presented in the body IS the identity, so there is
+    # nothing yet to check a capability against. It authenticates itself against
+    # the credential store; see api/service_principals.py.
+    if path == "/api/v1/service-principals/token":
+        return None
+    # Everything else about machine identities requires an administrator, and it
+    # must be stated explicitly. The fall-through at the bottom of this function
+    # would otherwise map POST to RUN_ANALYSIS and GET to VIEW_ANALYSIS -- letting
+    # an ANALYST mint a machine credential, and any viewer enumerate them. Issuing
+    # a credential is an administrative act; the default for an unmatched route is
+    # calibrated for analysis endpoints and is far too weak here.
+    if path.startswith("/api/v1/service-principals"):
+        return Capability.MANAGE_SERVICE_PRINCIPALS
     if path.startswith("/api/v1/admin/"):
         if method == HTTPMethod.DELETE:
             return Capability.PERFORM_DESTRUCTIVE_ACTION
@@ -51,10 +65,7 @@ def protected_route_matrix(app: FastAPI) -> RouteMatrix:
         for method in route.methods
         if method not in {HTTPMethod.HEAD, HTTPMethod.OPTIONS}
     }
-    policies = {
-        route: capability_for_route(method=route[0], path=route[1])
-        for route in api_routes
-    }
+    policies = {route: capability_for_route(method=route[0], path=route[1]) for route in api_routes}
     return RouteMatrix(
         covered_routes=frozenset(policies),
         missing_routes=frozenset(api_routes.difference(policies)),
