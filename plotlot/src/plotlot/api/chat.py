@@ -1671,11 +1671,30 @@ def _build_active_analysis_context(payload: dict) -> str:
     by_right = payload.get("by_right") or {}
     if by_right:
         verif = by_right.get("verification", "")
-        lines.append(
-            f"By-right max units: {by_right.get('max_units')} "
-            f"(governing: {by_right.get('governing_constraint')}, "
-            f"verification: {verif.upper()})"
-        )
+        # The withheld case must be rendered as a PROHIBITION, not as an empty
+        # field. `max_units: None` printed through the old f-string produced
+        # "By-right max units: None", which reads as a formatting glitch — and a
+        # blank number beside a live cost stack is precisely the gap the narrator
+        # has historically filled with an invention of its own.
+        if by_right.get("max_units_withheld"):
+            lines.append(
+                "By-right max units: WITHHELD — not available for this parcel. "
+                f"{by_right.get('withheld_reason', '')}"
+            )
+            lines.append(
+                "  Do NOT state, estimate, or infer a unit count, development value, "
+                "cost stack, residual land price, or density-bonus yield for this "
+                "parcel. Say the zoning district could not be determined and that "
+                "the count is unavailable until it is. Answer questions about lot "
+                "size, ownership, terrain, site risk and per-unit market rates "
+                "normally — those do not depend on the count."
+            )
+        else:
+            lines.append(
+                f"By-right max units: {by_right.get('max_units')} "
+                f"(governing: {by_right.get('governing_constraint')}, "
+                f"verification: {verif.upper()})"
+            )
         # PROVISIONAL alone is a label the narrator can shrug off; the *reason* is
         # what makes it repeatable to the user. The reasons are computed
         # deterministically in pipeline/trust.py and echoed verbatim here — the
@@ -1712,6 +1731,17 @@ def _build_active_analysis_context(payload: dict) -> str:
             lines.append(f"  {payload['buildable_area_basis']}")
 
     val = payload.get("valuation") or {}
+    if val.get("withheld_reason"):
+        # Same abstention, stated where the money lines would otherwise sit. The
+        # count-derived keys are already absent from the payload, so the renders
+        # below simply skip them; this line is what stops the narrator treating
+        # their absence as an invitation to reconstruct them from ADV × units.
+        lines.append(f"Valuation: PARTIALLY WITHHELD — {val['withheld_reason']}")
+        lines.append(
+            "  Do NOT compute development value, cost stack, or residual land price "
+            "from the per-unit figures below. They are per-unit market rates; the "
+            "unit count they would be multiplied by is unavailable."
+        )
     if val:
         # Pre-formatted, unambiguous exit line so the narrator can't read the
         # per-unit ADV as a project total and divide it (it did → "$125k/unit").
@@ -2047,6 +2077,14 @@ def _build_source_answer(payload: dict) -> str | None:
     section wasn't captured rather than invent one).
     """
     by_right = payload.get("by_right") or {}
+    # A withheld count has no source answer to give. Every line below is phrased
+    # around a stated number ("Source for the N-unit by-right count", "= N units")
+    # and would render "the None-unit count" — reintroducing, in the one surface
+    # whose entire purpose is citation integrity, the figure the trust gate just
+    # refused. Fall back to the model, which the grounding block has told to say
+    # the district could not be determined.
+    if by_right.get("max_units_withheld"):
+        return None
     drivers = by_right.get("verified_drivers") or []
     verified = [d for d in drivers if d.get("status") == "verified" and d.get("citation")]
     if not verified:
@@ -2637,6 +2675,12 @@ def _build_upside_answer(payload: dict | None, message: str = "") -> str | None:
     upside = (payload or {}).get("ca_upside") or {}
     programs = upside.get("programs") or []
     sb9_raised = _mentions_sb9(message)
+    # With no determined district the SB 9 rebuttal below becomes an unsupported
+    # positive claim: SB 9 turns on the parcel being in a single-family zone, and
+    # "it does not apply here" asserts knowledge of a zone we just said we lack.
+    # Withholding the base count withholds this answer with it.
+    if ((payload or {}).get("by_right") or {}).get("max_units_withheld"):
+        return None
     if not programs and not sb9_raised:
         return None
 

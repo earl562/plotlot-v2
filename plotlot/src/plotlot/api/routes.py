@@ -20,7 +20,7 @@ from plotlot.retrieval.geocode import geocode_address
 from plotlot.retrieval.property import lookup_property
 from plotlot.retrieval.search import hybrid_search
 from plotlot.pipeline.calculator import calculate_max_units, parse_lot_dimensions
-from plotlot.pipeline.trust import assess_by_right_trust
+from plotlot.pipeline.trust import WITHHELD_PROFORMA_KEYS, assess_by_right_trust
 from plotlot.pipeline.lookup import _agentic_analysis, GENERIC_ZONING_QUERY, PIPELINE_VERSION
 from plotlot.observability.tracing import start_run, log_params, log_metrics, set_tag
 from plotlot.observability.prompts import log_prompt_to_run
@@ -768,12 +768,36 @@ async def analyze_stream(request: AnalyzeRequest):
                 report_dict["by_right_trust"] = {
                     "verification": _trust.verification,
                     "is_provisional": _trust.is_provisional,
+                    # `review_status` was emitted in the grounded chat payload but
+                    # not here, so the browser could not tell an ABSTENTION from a
+                    # merely-soft count — the same one-sided-trust split that made
+                    # this block necessary in the first place.
+                    "review_status": _trust.review_status,
                     "zoning_confirmed": _trust.zoning_confirmed,
                     "lot_confirmed": _trust.lot_confirmed,
                     "buildable_area_confirmed": _trust.buildable_area_confirmed,
                     "buildable_area_measured": _trust.slope_measured,
                     "reasons": list(_trust.reasons),
+                    "max_units_withheld": _trust.dependent_outputs_withheld,
                 }
+                # Withhold the count and every figure scaled from it, exactly as the
+                # grounded chat payload does. This dict is `asdict(report)`, so the
+                # numbers live under `density_analysis`/`pro_forma` rather than
+                # `valuation` — same policy from trust.py, applied to this shape.
+                # Without it the browser kept rendering Santee's 6,073 units and its
+                # residual while chat correctly refused to state either.
+                if _trust.dependent_outputs_withheld:
+                    report_dict["by_right_trust"]["withheld_reason"] = _trust.withheld_reason
+                    density_dict = report_dict.get("density_analysis")
+                    if isinstance(density_dict, dict):
+                        density_dict["max_units"] = None
+                        density_dict["constraints"] = []
+                    pro_forma_dict = report_dict.get("pro_forma")
+                    if isinstance(pro_forma_dict, dict):
+                        for _key in WITHHELD_PROFORMA_KEYS:
+                            pro_forma_dict[_key] = None
+                    report_dict["sensitivity"] = None
+                    report_dict["density_uplift"] = None
             yield _sse_event("result", report_dict)
 
             # Contextual suggestions based on deal type

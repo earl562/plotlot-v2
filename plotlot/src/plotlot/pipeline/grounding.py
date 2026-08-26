@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from plotlot.pipeline.trust import assess_by_right_trust
+from plotlot.pipeline.trust import WITHHELD_GROUNDING_KEYS, assess_by_right_trust
 
 
 def _round(value: float | None, ndigits: int = 0) -> float | None:
@@ -207,6 +207,15 @@ def _format_grounded_analysis(report) -> dict:
 
     density = report.density_analysis
     ev = report.extraction_verification
+    # Hoisted above the `density is not None` guard: the valuation block below
+    # withholds the same count-derived figures, and a pro forma can outlive the
+    # density analysis that produced it (the deep path populates them separately).
+    trust = assess_by_right_trust(report)
+    # An undetermined district does not soften the count — it removes its basis.
+    # Publishing `max_units` while `zoning_code` above is None told the reader a
+    # number without telling them what it rested on; Santee shipped 6,073 units
+    # under `zoning_status: not_determined` for exactly this reason.
+    withheld = trust.dependent_outputs_withheld
     if density is not None:
         # A count built on an unconfirmed (geometry) lot area cannot be firm even
         # when the ordinance rule itself verified — the INPUT is unverified. The
@@ -216,10 +225,9 @@ def _format_grounded_analysis(report) -> dict:
         # The verdict is computed in pipeline/trust.py, NOT here, so the SSE route
         # reaches the same answer. When it lived inline in this function the web UI
         # silently applied a weaker test and showed the same parcel as firm.
-        trust = assess_by_right_trust(report)
         provisional = trust.is_provisional
         out["by_right"] = {
-            "max_units": density.max_units,
+            "max_units": None if withheld else density.max_units,
             "governing_constraint": density.governing_constraint,
             "confidence": density.confidence,
             "verification": trust.verification,
@@ -237,6 +245,10 @@ def _format_grounded_analysis(report) -> dict:
             "buildable_area_measured": trust.slope_measured,
             # Deterministic explanations, echoed verbatim by the persistent re-render.
             "provisional_reasons": list(trust.reasons),
+            # True = the count was computed but is NOT reportable. Kept as an
+            # explicit flag rather than a bare null so a consumer can tell
+            # "abstained" apart from "this pipeline never produced a count".
+            "max_units_withheld": withheld,
             "verified_drivers": [
                 {
                     "field": f.field,
@@ -249,6 +261,8 @@ def _format_grounded_analysis(report) -> dict:
                 for f in (ev.fields if ev else [])
             ],
         }
+        if withheld:
+            out["by_right"]["withheld_reason"] = trust.withheld_reason
     else:
         out["by_right"] = None
         out["note"] = "No residential unit count could be computed for this parcel."
@@ -385,13 +399,34 @@ def _format_grounded_analysis(report) -> dict:
                 basis += f". Reason: {why}"
             valuation["adv_basis"] = basis
         valuation["market"] = pf.market
+
+    # Abstention, applied to the pro forma. Every key in WITHHELD_GROUNDING_KEYS is
+    # `units × something` in proforma.py, so each carries the count's missing basis
+    # exactly. Stripping the count alone would have been worse than leaving it: the
+    # reader would see "units: not available" beside a confident
+    # "max land price: $519,050" that was computed FROM the withheld count.
+    #
+    # What survives is deliberate. `estimated_land_value` is acres × $/acre from
+    # comps and never touches zoning, so it stays — it is the one land value still
+    # honestly reportable here. Per-unit rates (ADV, impact fees, $/sf) are market
+    # facts, not parcel yields, and stay too.
+    if withheld and valuation:
+        for key in WITHHELD_GROUNDING_KEYS:
+            valuation.pop(key, None)
+        valuation["withheld_reason"] = trust.withheld_reason
+        valuation["withheld_fields"] = sorted(WITHHELD_GROUNDING_KEYS)
+
     out["valuation"] = valuation or None
 
     # Deterministic residual sensitivity (Task 3) — surface it so stress questions
     # ("what if construction +20% / exit -10%?") are answered from the grid instead
     # of the narrator freelancing invented cost ranges.
+    # The sensitivity grid is the residual re-run across cost/exit scenarios, so
+    # every cell is as unmoored as the residual itself. A grid of confident-looking
+    # dollar figures is the most persuasive possible form of a number we just said
+    # we cannot state.
     sens = report.sensitivity
-    if sens is not None and sens.grid:
+    if sens is not None and sens.grid and not withheld:
         out["sensitivity"] = _format_sensitivity(sens)
 
     ent = report.entitlement
@@ -489,8 +524,13 @@ def _format_grounded_analysis(report) -> dict:
             "confidence": opr.confidence,
         }
 
+    # Density-bonus upside is expressed as a multiple of the by-right base, so a
+    # withheld base makes `base_units` and every `potential_units` beneath it
+    # unmoored in exactly the same way. Withholding the count but publishing
+    # "up to 9,109 units with a density bonus" would reintroduce the number the
+    # abstention just removed, in a larger and more attractive form.
     uplift = report.density_uplift
-    if uplift is not None:
+    if uplift is not None and not withheld:
         out["ca_upside"] = {
             "base_units": uplift.base_units,
             "max_potential_units": uplift.max_potential_units,

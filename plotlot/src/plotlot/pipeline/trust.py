@@ -26,9 +26,16 @@ transport reads the same answer.
   (3DEP can fail, and the SSE path does not measure it at all), and treating
   "unknown" as "constrained" would flag most reports for no evidential reason.
   It is reported honestly as unmeasured rather than quietly as confirmed.
-* This module does not *suppress* a count. Whether an undetermined district should
-  zero out the number is a separate product decision; this is the gate the decision
-  would be built on.
+* This module does not *compute* anything it gates; it reads a finished report.
+
+**What it now also decides.** The non-goal above used to read "this module does not
+*suppress* a count." It does now, and deliberately: a count with no determined
+district was still being published (Santee: ``max_units = 6,073`` under
+``zoning_status: not_determined``), together with every dollar figure scaled from
+it. Hiding the district while publishing the number built on it is worse than
+publishing both — the reader cannot see what the number rests on, so an abstention
+reads as a result. ``dependent_outputs_withheld`` names that decision once; each
+transport applies it to its own payload shape via ``WITHHELD_GROUNDING_KEYS``.
 """
 
 from __future__ import annotations
@@ -114,6 +121,31 @@ class ByRightTrust:
             return "blocked"
         return "needs_review" if self.is_provisional else "ready"
 
+    @property
+    def dependent_outputs_withheld(self) -> bool:
+        """True when the count — and every figure scaled from it — must NOT be published.
+
+        This is ``review_status == "blocked"`` stated as the action it compels, and
+        it is a stricter thing than ``is_provisional``. Provisional means *we
+        believe this, softly*. Withheld means *we have no basis to state this at
+        all*: without a district there is no min-lot-area and no du/acre, so the
+        arithmetic ran on whatever standard a text search happened to surface. The
+        output is an abstention, and an abstention must not carry a number.
+        """
+        return not self.zoning_determined
+
+    @property
+    def withheld_reason(self) -> str:
+        """The single user-facing sentence explaining an abstention. Echo verbatim."""
+        return (
+            "No zoning district could be determined for this parcel, so there is no "
+            "verified density or minimum-lot-area rule to apply. The unit count and "
+            "every figure derived from it (development value, cost stack, residual "
+            "land price, sensitivity) are WITHHELD rather than estimated. Figures "
+            "that do not depend on the unit count — lot area, ownership, terrain, "
+            "site risk, per-unit market rates — are unaffected and remain valid."
+        )
+
 
 def assess_by_right_trust(report: ZoningReport) -> ByRightTrust:
     """Derive the composite trust verdict for ``report``'s by-right count.
@@ -166,3 +198,46 @@ def assess_by_right_trust(report: ZoningReport) -> ByRightTrust:
         extraction_provisional=extraction_provisional,
         reasons=tuple(reasons),
     )
+
+
+#: Grounding-payload keys under ``valuation`` that are a FUNCTION of the unit count.
+#:
+#: Every one of these is ``units × something`` (or a difference of such terms) in
+#: ``pipeline/proforma.py``, so each inherits the count's basis exactly. Listed here
+#: rather than inline in a transport because two transports must strip the same set
+#: — the dual-representation trap that has already dropped the owner field twice.
+#:
+#: Deliberately ABSENT, because they do not scale with the count and stay valid:
+#: ``adv_per_unit`` / ``adv_per_unit_range`` (a per-unit market rate),
+#: ``impact_fees_per_unit`` and its itemised breakdown (a per-unit published fee),
+#: ``construction_cost_psf``, ``cost_per_door`` (units cancel), ``market``, and
+#: ``estimated_land_value`` / ``land_value_range`` — which are ``acres × $/acre``
+#: from comps and never touch zoning. That last one matters: it is the one land
+#: value still honestly reportable when the district is unknown.
+WITHHELD_GROUNDING_KEYS: frozenset[str] = frozenset(
+    {
+        "gross_development_value",
+        "hard_costs",
+        "soft_costs",
+        "builder_margin",
+        "impact_fees_total",
+        "max_land_price_residual",
+        "residual_formula",
+        "hard_cost_basis",
+        "exit_value_formula",
+    }
+)
+
+#: Equivalent keys on the raw ``ZoningReport`` dataclass dump the SSE route emits.
+#: Same policy, different shape: the SSE payload is ``asdict(report)``, so it
+#: carries ``pro_forma``/``density_analysis`` sub-dicts rather than ``valuation``.
+WITHHELD_PROFORMA_KEYS: frozenset[str] = frozenset(
+    {
+        "gross_development_value",
+        "hard_costs",
+        "soft_costs",
+        "builder_margin",
+        "impact_fees",
+        "max_land_price",
+    }
+)
