@@ -222,8 +222,11 @@ class TestDropNestedCandidates:
         assert candidate_node_id(best) == "TIT24ZO"
 
     def test_unrelated_prefix_is_not_treated_as_ancestor(self):
-        """"TIT2" must not swallow "TIT24ZO" — nesting requires the separator."""
-        toc = [{"Id": "TIT2", "Heading": "Title 2 - ZONING"}, {"Id": "TIT24ZO", "Heading": "Zoning"}]
+        """ "TIT2" must not swallow "TIT24ZO" — nesting requires the separator."""
+        toc = [
+            {"Id": "TIT2", "Heading": "Title 2 - ZONING"},
+            {"Id": "TIT24ZO", "Heading": "Zoning"},
+        ]
         assert len(drop_nested_candidates(toc)) == 2
 
     def test_siblings_are_all_kept(self):

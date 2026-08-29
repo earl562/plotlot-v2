@@ -29,7 +29,9 @@ def upgrade() -> None:
         sa.Column("analysis_run_id", sa.String(length=36), nullable=True),
         sa.Column("status", sa.String(length=40), nullable=False, server_default="draft"),
         sa.Column("report_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
-        sa.Column("evidence_ids", postgresql.ARRAY(sa.String()), nullable=False, server_default="{}"),
+        sa.Column(
+            "evidence_ids", postgresql.ARRAY(sa.String()), nullable=False, server_default="{}"
+        ),
         sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("NOW()")),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("NOW()")),
@@ -94,7 +96,9 @@ def upgrade() -> None:
         sa.Column("endpoint_url", sa.String(), nullable=False),
         sa.Column("metadata_url", sa.String(), nullable=True),
         sa.Column("license_url", sa.String(), nullable=True),
-        sa.Column("official_status", sa.String(length=40), nullable=False, server_default="unknown"),
+        sa.Column(
+            "official_status", sa.String(length=40), nullable=False, server_default="unknown"
+        ),
         sa.Column("freshness_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
         sa.Column("schema_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("NOW()")),
@@ -133,7 +137,9 @@ def upgrade() -> None:
         sa.Column("jurisdiction", sa.String(length=200), nullable=False),
         sa.Column("address", sa.String(length=300), nullable=True),
         sa.Column("expected_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
-        sa.Column("source_urls", postgresql.ARRAY(sa.String()), nullable=False, server_default="{}"),
+        sa.Column(
+            "source_urls", postgresql.ARRAY(sa.String()), nullable=False, server_default="{}"
+        ),
         sa.Column("tags", postgresql.ARRAY(sa.String()), nullable=False, server_default="{}"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("NOW()")),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("NOW()")),
@@ -165,8 +171,12 @@ def upgrade() -> None:
         sa.Column("gold_set_case_id", sa.String(length=36), nullable=False),
         sa.Column("status", sa.String(length=40), nullable=False),
         sa.Column("diffs_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
-        sa.Column("evidence_metrics_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
-        sa.Column("trajectory_metrics_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
+        sa.Column(
+            "evidence_metrics_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")
+        ),
+        sa.Column(
+            "trajectory_metrics_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")
+        ),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("NOW()")),
         sa.ForeignKeyConstraint(["eval_run_id"], ["eval_runs.id"]),
         sa.ForeignKeyConstraint(["gold_set_case_id"], ["gold_set_cases.id"]),

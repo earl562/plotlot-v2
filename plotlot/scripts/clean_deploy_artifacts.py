@@ -26,7 +26,11 @@ TRANSIENT_PATHS = (
 
 
 def existing_transient_paths(repo_root: Path) -> list[Path]:
-    return [repo_root / relative_path for relative_path in TRANSIENT_PATHS if (repo_root / relative_path).exists()]
+    return [
+        repo_root / relative_path
+        for relative_path in TRANSIENT_PATHS
+        if (repo_root / relative_path).exists()
+    ]
 
 
 def remove_path(path: Path) -> None:

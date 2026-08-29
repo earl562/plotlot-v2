@@ -172,9 +172,7 @@ def upgrade() -> None:
             USING (tenant_id = current_setting('app.tenant_id', true))
             WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"""
         )
-    op.execute(
-        "GRANT SELECT, INSERT, UPDATE ON plotlot.analysis_revision_heads TO plotlot_app"
-    )
+    op.execute("GRANT SELECT, INSERT, UPDATE ON plotlot.analysis_revision_heads TO plotlot_app")
     op.execute("REVOKE ALL ON plotlot.external_release_requests FROM plotlot_app")
     op.execute("GRANT SELECT ON plotlot.external_release_requests TO plotlot_app")
     op.execute(
@@ -183,8 +181,7 @@ def upgrade() -> None:
         ) ON plotlot.external_release_requests TO plotlot_app"""
     )
     op.execute(
-        "GRANT UPDATE (status, reviewed_by) "
-        "ON plotlot.external_release_requests TO plotlot_app"
+        "GRANT UPDATE (status, reviewed_by) ON plotlot.external_release_requests TO plotlot_app"
     )
 
 
@@ -205,9 +202,7 @@ def downgrade() -> None:
         "ALTER TABLE connector_credentials ADD CONSTRAINT "
         "connector_credentials_session_id_key UNIQUE (session_id)"
     )
-    op.execute(
-        "ALTER TABLE report_cache DROP CONSTRAINT IF EXISTS uq_report_cache_tenant_key"
-    )
+    op.execute("ALTER TABLE report_cache DROP CONSTRAINT IF EXISTS uq_report_cache_tenant_key")
     op.execute(
         "ALTER TABLE report_cache ADD CONSTRAINT uq_report_cache_key "
         "UNIQUE (address_normalized, analysis_type)"

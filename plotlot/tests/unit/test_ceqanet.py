@@ -27,6 +27,7 @@ def _clear_ceqa_cache():
     yield
     ceqanet._CSV_CACHE.clear()
 
+
 # A compact CSV using the real CEQAnet column names (parser reads by header).
 # Per RFC 4180, the literal " in the DMS coordinate is escaped by doubling it,
 # exactly as CEQAnet's real export does.

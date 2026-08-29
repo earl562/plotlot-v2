@@ -17,9 +17,7 @@ from plotlot.pipeline.opposition_risk import (
 
 def test_assess_opposition_risk_basic_is_deterministic():
     # The critical-path version: synchronous, no I/O, no LLM enrichment.
-    r = assess_opposition_risk_basic(
-        max_units=24, zoning_district="R-1", municipality="Tiburon"
-    )
+    r = assess_opposition_risk_basic(max_units=24, zoning_district="R-1", municipality="Tiburon")
     assert r.risk_level == "high"
     assert any("single-family" in f.lower() for f in r.flags)
     assert r.confidence == "low"

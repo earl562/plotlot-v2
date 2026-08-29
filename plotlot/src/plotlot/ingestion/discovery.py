@@ -1181,9 +1181,7 @@ async def _discover_municipality(
 
             matches = drop_nested_candidates(matches)
             sorted_matches = sorted(matches, key=lambda m: zoning_rank(m.get("Heading") or ""))
-            credible = [
-                m for m in sorted_matches if looks_like_zoning_code(m.get("Heading") or "")
-            ]
+            credible = [m for m in sorted_matches if looks_like_zoning_code(m.get("Heading") or "")]
             if not credible:
                 logger.warning(
                     "%s: %d TOC candidate(s) matched only broad keywords, none look like a "

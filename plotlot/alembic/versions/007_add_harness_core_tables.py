@@ -26,8 +26,12 @@ def upgrade() -> None:
         sa.Column("slug", sa.String(length=120), nullable=True),
         sa.Column("owner_user_id", sa.String(), nullable=True),
         sa.Column("settings_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=True, server_default=sa.text("NOW()")),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True, server_default=sa.text("NOW()")),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=True, server_default=sa.text("NOW()")
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=True, server_default=sa.text("NOW()")
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("slug"),
     )
@@ -44,7 +48,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "user_id", name="uq_workspace_member_user"),
     )
-    op.create_index(op.f("ix_workspace_members_workspace_id"), "workspace_members", ["workspace_id"])
+    op.create_index(
+        op.f("ix_workspace_members_workspace_id"), "workspace_members", ["workspace_id"]
+    )
     op.create_index(op.f("ix_workspace_members_user_id"), "workspace_members", ["user_id"])
 
     op.create_table(

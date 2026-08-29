@@ -49,9 +49,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_ordinance_chunks_county"), "ordinance_chunks", ["county"])
-    op.create_index(
-        op.f("ix_ordinance_chunks_municipality"), "ordinance_chunks", ["municipality"]
-    )
+    op.create_index(op.f("ix_ordinance_chunks_municipality"), "ordinance_chunks", ["municipality"])
 
     # Full-text search trigger and GIN index (mirrors init_db())
     op.execute("""

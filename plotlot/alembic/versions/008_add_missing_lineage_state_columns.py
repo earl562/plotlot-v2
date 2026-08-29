@@ -23,16 +23,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    op.execute("ALTER TABLE ordinance_chunks ADD COLUMN IF NOT EXISTS source_url VARCHAR")
     op.execute(
-        "ALTER TABLE ordinance_chunks ADD COLUMN IF NOT EXISTS source_url VARCHAR"
+        "ALTER TABLE ordinance_chunks ADD COLUMN IF NOT EXISTS scraped_at TIMESTAMP WITH TIME ZONE"
     )
-    op.execute(
-        "ALTER TABLE ordinance_chunks ADD COLUMN IF NOT EXISTS "
-        "scraped_at TIMESTAMP WITH TIME ZONE"
-    )
-    op.execute(
-        "ALTER TABLE ordinance_chunks ADD COLUMN IF NOT EXISTS embedding_model VARCHAR"
-    )
+    op.execute("ALTER TABLE ordinance_chunks ADD COLUMN IF NOT EXISTS embedding_model VARCHAR")
     op.execute(
         "ALTER TABLE ordinance_chunks ADD COLUMN IF NOT EXISTS state VARCHAR(2) DEFAULT 'FL'"
     )

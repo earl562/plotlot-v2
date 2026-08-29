@@ -109,9 +109,7 @@ def upgrade() -> None:
     """)
     op.execute("CREATE INDEX IF NOT EXISTS ix_he_type ON harness_events (type)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_he_timestamp ON harness_events (timestamp)")
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_he_analysis_run ON harness_events (analysis_run_id)"
-    )
+    op.execute("CREATE INDEX IF NOT EXISTS ix_he_analysis_run ON harness_events (analysis_run_id)")
     op.execute(
         "CREATE INDEX IF NOT EXISTS ix_he_ingestion_run ON harness_events (ingestion_run_id)"
     )
@@ -128,9 +126,7 @@ def upgrade() -> None:
         "CREATE INDEX IF NOT EXISTS ix_oc_source_authority "
         "ON ordinance_chunks (source_authority_id)"
     )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_oc_chunk_kind ON ordinance_chunks (chunk_kind)"
-    )
+    op.execute("CREATE INDEX IF NOT EXISTS ix_oc_chunk_kind ON ordinance_chunks (chunk_kind)")
     op.execute("""
     ALTER TABLE ordinance_sections
         ADD COLUMN IF NOT EXISTS source_authority_id VARCHAR(120),

@@ -155,7 +155,9 @@ def import_from_vercel(
     environment: str,
     keys: set[str] | None,
 ) -> dict[str, str]:
-    with tempfile.NamedTemporaryFile(prefix="plotlot-vercel-env-", suffix=".local", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(
+        prefix="plotlot-vercel-env-", suffix=".local", delete=False
+    ) as tmp:
         tmp_path = Path(tmp.name)
 
     try:

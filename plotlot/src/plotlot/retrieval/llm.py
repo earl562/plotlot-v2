@@ -628,9 +628,7 @@ async def _call_groq(
                 # Free-tier TPM 429s reset on a ~minute window; short backoffs
                 # rarely help and blocking the caller is worse than falling
                 # back to the primary provider immediately.
-                logger.warning(
-                    "%s rate limited; failing fast to fallback (%s)", provider_name, exc
-                )
+                logger.warning("%s rate limited; failing fast to fallback (%s)", provider_name, exc)
                 span.set_outputs({"error": "rate_limited", "retries": retries_used})
                 return None
             except (APITimeoutError, APIConnectionError) as exc:

@@ -59,15 +59,14 @@ def _create_ingestion_checkpoints() -> None:
             server_default=sa.text("now()"),
             nullable=True,
         ),
-        sa.UniqueConstraint(
-            "batch_id", "municipality_key", name="uq_checkpoint_batch_muni"
-        ),
+        sa.UniqueConstraint("batch_id", "municipality_key", name="uq_checkpoint_batch_muni"),
     )
     op.create_index(
         op.f("ix_ingestion_checkpoints_batch_id"),
         "ingestion_checkpoints",
         ["batch_id"],
     )
+
 
 def _create_county_schemas() -> None:
     op.create_table(
@@ -103,7 +102,5 @@ def _create_county_schemas() -> None:
 def downgrade() -> None:
     op.drop_index(op.f("ix_county_schemas_state"), table_name="county_schemas")
     op.drop_table("county_schemas")
-    op.drop_index(
-        op.f("ix_ingestion_checkpoints_batch_id"), table_name="ingestion_checkpoints"
-    )
+    op.drop_index(op.f("ix_ingestion_checkpoints_batch_id"), table_name="ingestion_checkpoints")
     op.drop_table("ingestion_checkpoints")

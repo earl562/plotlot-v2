@@ -103,9 +103,7 @@ def prepare() -> None:
 
 
 async def seed() -> None:
-    admin_url = _required_environment(
-        "PLOTLOT_AUTH_FIXTURE_ADMIN_DATABASE_URL"
-    )
+    admin_url = _required_environment("PLOTLOT_AUTH_FIXTURE_ADMIN_DATABASE_URL")
     connection = await asyncpg.connect(admin_url)
     try:
         await connection.executemany(

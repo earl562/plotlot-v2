@@ -41,7 +41,7 @@ def parse_env_file(path: Path) -> dict[str, str]:
         try:
             value = shlex.split(value, comments=False, posix=True)[0] if value else ""
         except ValueError:
-            value = value.strip('"\'')
+            value = value.strip("\"'")
         values[key] = value
     return values
 
@@ -67,7 +67,9 @@ def is_truthy(values: dict[str, str], key: str) -> bool:
 def codex_oauth_ready(values: dict[str, str]) -> bool:
     if not is_truthy(values, "PLOTLOT_USE_CODEX_OAUTH"):
         return False
-    auth_file = values.get("PLOTLOT_CODEX_AUTH_FILE", "~/.codex/auth.json").strip() or "~/.codex/auth.json"
+    auth_file = (
+        values.get("PLOTLOT_CODEX_AUTH_FILE", "~/.codex/auth.json").strip() or "~/.codex/auth.json"
+    )
     return Path(auth_file).expanduser().exists()
 
 
@@ -117,8 +119,20 @@ def requirement_groups(values: dict[str, str]) -> list[RequirementGroup]:
         RequirementGroup(
             name="llm_agent",
             purpose="Live agent chat, LLM extraction fallback, and live eval tests.",
-            required_any=("OPENAI_API_KEY", "OPENAI_ACCESS_TOKEN", "NVIDIA_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY"),
-            optional=("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_ORGANIZATION", "OPENAI_PROJECT", "OPENAI_OAUTH_CLIENT_ID"),
+            required_any=(
+                "OPENAI_API_KEY",
+                "OPENAI_ACCESS_TOKEN",
+                "NVIDIA_API_KEY",
+                "GROQ_API_KEY",
+                "ANTHROPIC_API_KEY",
+            ),
+            optional=(
+                "OPENAI_BASE_URL",
+                "OPENAI_MODEL",
+                "OPENAI_ORGANIZATION",
+                "OPENAI_PROJECT",
+                "OPENAI_OAUTH_CLIENT_ID",
+            ),
             notes="Codex OAuth also counts when PLOTLOT_USE_CODEX_OAUTH=1 and PLOTLOT_CODEX_AUTH_FILE exists.",
         ),
         RequirementGroup(
@@ -203,7 +217,9 @@ def render_text(results: Iterable[dict[str, object]], env_file: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env-file", default=".env", help="Env file to inspect without printing values")
+    parser.add_argument(
+        "--env-file", default=".env", help="Env file to inspect without printing values"
+    )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     parser.add_argument(
         "--strict",
@@ -222,7 +238,9 @@ def main() -> int:
         render_text(results, env_file)
 
     if args.strict:
-        blocked = [item for item in results if not item["ready"] and item["name"] != "deterministic_local"]
+        blocked = [
+            item for item in results if not item["ready"] and item["name"] != "deterministic_local"
+        ]
         return 1 if blocked else 0
     return 0
 

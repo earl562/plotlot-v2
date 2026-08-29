@@ -78,8 +78,17 @@ def test_tools_call_bad_json_args(capsys):
 def test_expensive_read_blocked_without_budget(capsys):
     """screen_properties is EXPENSIVE_READ (50c); a 0-budget, no-network run is gated."""
     code = harness_cli.dispatch(
-        ["tools", "call", "screen_properties", "--json-args", '{"addresses":["x"]}',
-         "--budget-cents", "0", "--no-live-network", "--json"]
+        [
+            "tools",
+            "call",
+            "screen_properties",
+            "--json-args",
+            '{"addresses":["x"]}',
+            "--budget-cents",
+            "0",
+            "--no-live-network",
+            "--json",
+        ]
     )
     payload = json.loads(capsys.readouterr().out)
     # Policy denies before the handler ever runs (network off + no budget).

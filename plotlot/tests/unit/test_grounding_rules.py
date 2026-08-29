@@ -100,8 +100,7 @@ def test_lookup_max_turns_allows_enough_searches():
     # model submits on turn 1 rather than spending turns discovering them.
     # What must still hold: room to search at least once AND still submit.
     assert MAX_ANALYSIS_TURNS >= 2, (
-        f"MAX_ANALYSIS_TURNS={MAX_ANALYSIS_TURNS} leaves no turn to submit "
-        "after a search"
+        f"MAX_ANALYSIS_TURNS={MAX_ANALYSIS_TURNS} leaves no turn to submit after a search"
     )
     assert len(_PREFETCH_TOPICS) >= 4, (
         "the standards topics must be pre-fetched; without them the loop needs "
