@@ -127,11 +127,23 @@ def policy_results(manifest: ReleaseCandidate) -> list[str]:
     return [code for code, passes in policies if not passes(manifest)]
 
 
+def _manifest_id(path: Path) -> str:
+    """The manifest's path, in a form that does not change shape by OS.
+
+    `os.path.relpath` alone returns backslashes on Windows, so the same manifest
+    validated on a developer laptop and in CI produced two different identifiers
+    in what is a release-gate audit artifact. Normalising to POSIX separators
+    makes the output reproducible across platforms, which is the whole point of
+    emitting it in machine-readable JSON.
+    """
+    return Path(os.path.relpath(path, Path.cwd())).as_posix()
+
+
 def report(path: Path, codes: list[str]) -> str:
     return json.dumps(
         {
             "codes": codes,
-            "manifest": os.path.relpath(path, Path.cwd()),
+            "manifest": _manifest_id(path),
             "valid": not codes,
         },
         sort_keys=True,
@@ -152,7 +164,7 @@ def main(argv: list[str]) -> int:
                 {
                     "codes": ["MANIFEST_SCHEMA_INVALID"],
                     "detail": str(error),
-                    "manifest": os.path.relpath(path, Path.cwd()),
+                    "manifest": _manifest_id(path),
                     "valid": False,
                 },
                 sort_keys=True,
@@ -166,7 +178,7 @@ def main(argv: list[str]) -> int:
                 {
                     "codes": [code],
                     "detail": str(error),
-                    "manifest": os.path.relpath(path, Path.cwd()),
+                    "manifest": _manifest_id(path),
                     "valid": False,
                 },
                 sort_keys=True,

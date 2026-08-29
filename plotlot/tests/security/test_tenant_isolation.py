@@ -10,6 +10,8 @@ from plotlot.api.security_middleware import _server_derived_fields
 from plotlot.security.context import reset_tenant, set_tenant
 from plotlot.security.membership import resolve_actor_membership
 
+from tests.security.conftest import requires_storage_stack
+
 
 _ADMIN_DATABASE_URL = (
     "postgresql://storage_admin:storage_test_password@127.0.0.1:55432/plotlot_storage"
@@ -129,6 +131,7 @@ async def test_body_identity_and_policy_fields_are_rejected_before_tool_dispatch
     runtime.assert_not_called()
 
 
+@requires_storage_stack
 async def test_omitted_application_predicate_is_still_denied_by_rls() -> None:
     suffix = uuid4().hex[:8]
     tenant_a = f"tenant-a-{suffix}"
@@ -167,6 +170,7 @@ async def test_omitted_application_predicate_is_still_denied_by_rls() -> None:
     assert without_context == []
 
 
+@requires_storage_stack
 async def test_request_session_sets_transaction_local_tenant_without_pool_leakage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -200,6 +204,7 @@ async def test_request_session_sets_transaction_local_tenant_without_pool_leakag
     assert leaked_tenant in {None, ""}
 
 
+@requires_storage_stack
 async def test_persisted_membership_overrides_stale_token_role_and_revocation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

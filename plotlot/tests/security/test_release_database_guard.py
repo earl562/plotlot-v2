@@ -9,6 +9,13 @@ from plotlot.security.context import reset_tenant, set_tenant
 from plotlot.security.release import ReleaseConflictError, ReleaseRequest, ReleaseRevision
 from plotlot.storage.release_repository import PostgresReleaseRepository
 
+from tests.security.conftest import requires_storage_stack
+
+
+# Every test in this module talks to a real PostgreSQL; see the module
+# docstring in tests/security/conftest.py for what to start and why a
+# mock cannot substitute.
+pytestmark = requires_storage_stack
 
 _ADMIN_DATABASE_URL = (
     "postgresql://storage_admin:storage_test_password@127.0.0.1:55432/plotlot_storage"
@@ -80,8 +87,7 @@ async def _delete_fixture(fixture: ReleaseFixture) -> None:
 _IMMUTABLE_COLUMN_ATTACKS = (
     "UPDATE plotlot.external_release_requests "
     "SET tenant_id=tenant_id || '-rewritten' WHERE request_id=$1",
-    "UPDATE plotlot.external_release_requests "
-    "SET request_id=gen_random_uuid() WHERE request_id=$1",
+    "UPDATE plotlot.external_release_requests SET request_id=gen_random_uuid() WHERE request_id=$1",
     "UPDATE plotlot.external_release_requests "
     "SET analysis_id='analysis-rewritten' WHERE request_id=$1",
     "UPDATE plotlot.external_release_requests "
@@ -124,8 +130,7 @@ async def test_plotlot_app_cannot_rewrite_release_audit_identity(
         ),
         (
             False,
-            "UPDATE plotlot.external_release_requests "
-            "SET status='released' WHERE request_id=$1",
+            "UPDATE plotlot.external_release_requests SET status='released' WHERE request_id=$1",
         ),
         (
             False,
@@ -171,8 +176,7 @@ async def test_plotlot_app_cannot_make_invalid_transition_with_granted_columns(
     [
         (
             False,
-            "UPDATE plotlot.external_release_requests "
-            "SET released_at=now() WHERE request_id=$1",
+            "UPDATE plotlot.external_release_requests SET released_at=now() WHERE request_id=$1",
         ),
         (
             False,
