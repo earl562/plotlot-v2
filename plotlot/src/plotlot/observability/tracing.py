@@ -24,6 +24,8 @@ import socket
 import sys
 from contextlib import contextmanager
 from urllib.parse import urlparse
+from collections.abc import Callable
+from typing import Any, TypeVar, cast
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +44,30 @@ except ImportError:
 
 
 # ---------------------------------------------------------------------------
+#: Preserves the decorated function's exact signature through the wrapper.
+F = TypeVar("F", bound=Callable[..., Any])
+
+
 # Decorators
 # ---------------------------------------------------------------------------
 
 
-def trace(name: str | None = None, **kwargs):
-    """Decorator: wraps function with MLflow trace if available."""
+def trace(name: str | None = None, **kwargs: Any) -> Callable[[F], F]:
+    """Decorator: wraps function with MLflow trace if available.
 
-    def decorator(fn):
+    Typed as ``Callable[[F], F]`` — signature-preserving — because at runtime it
+    IS transparent: the wrapper forwards every argument and returns whatever the
+    wrapped function returns.
+
+    Leaving it unannotated erased the type of every decorated function to ``Any``,
+    which silently disabled type checking at each call site. That is how
+    ``call_llm`` came to be declared ``-> dict | None`` and still produce a
+    "Returning Any" error one frame up: the declaration was there, the decorator
+    threw it away. Two of the repository's five standing mypy errors were this
+    one omission, and every future ``@trace`` would have kept minting more.
+    """
+
+    def decorator(fn: F) -> F:
         traced_fn = None
         if _HAS_MLFLOW:
             try:
@@ -81,7 +99,12 @@ def trace(name: str | None = None, **kwargs):
                     _MLFLOW_ENABLED = False
             return await fn(*args, **kw)
 
-        return async_wrapper if inspect.iscoroutinefunction(fn) else wrapper
+        # `cast` rather than a real proof: the two wrappers are *args/**kw
+        # forwarders, so they are signature-compatible with `fn` in every way
+        # that matters at a call site, but that is not something the type system
+        # can verify. The cast is the assertion, and it is the reason the
+        # decorator can be transparent to callers at all.
+        return cast(F, async_wrapper if inspect.iscoroutinefunction(fn) else wrapper)
 
     return decorator
 

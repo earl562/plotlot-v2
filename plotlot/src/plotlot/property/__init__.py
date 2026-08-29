@@ -140,7 +140,12 @@ async def lookup_property_by_apn(apn: str, county: str = "") -> PropertyRecord |
         return None
 
     try:
-        return await resolver(apn, county)
+        # `resolver` came from getattr, so it is untyped by construction. The
+        # cast states the provider contract the getattr above is checking for;
+        # it is an assertion, not a proof, and the try/except is what actually
+        # contains a provider that does not honour it.
+        record: PropertyRecord | None = await resolver(apn, county)
+        return record
     except Exception:
         logger.exception("lookup_by_apn failed for APN %s (%s)", apn, county)
         return None

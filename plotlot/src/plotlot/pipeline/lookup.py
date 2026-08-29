@@ -16,6 +16,7 @@ import logging
 import re
 import time
 from dataclasses import fields as dataclass_fields
+from typing import Any
 
 from plotlot.core.types import (
     NumericZoningParams,
@@ -326,6 +327,18 @@ async def lookup_address(address: str) -> ZoningReport | None:
         # exactly one parcel, so it bypasses geocoding entirely.
         apn = parse_apn(address)
         prop_record = None
+        # Declared once, above the branch, because the APN path and the geocode
+        # path both assign these and each inferred a different type from
+        # whichever ran first. `geo` is heterogeneous JSON in both arms — a
+        # formatted address, a county name, floats, a provider label — so
+        # `dict[str, Any]` is its accurate type rather than a convenient one.
+        municipality: str = ""
+        county: str = ""
+        state: str = ""
+        lat: float | None = None
+        lng: float | None = None
+        geo: dict[str, Any] = {}
+
         if apn:
             from plotlot.property import lookup_property_by_apn
 
@@ -374,12 +387,13 @@ async def lookup_address(address: str) -> ZoningReport | None:
                 prop_record.address or "no situs address",
             )
         else:
-            geo = await geocode_address(address)
-            if not geo:
+            geocoded = await geocode_address(address)
+            if not geocoded:
                 logger.error("Geocoding failed for: %s", address)
                 set_tag("status", "failed")
                 set_tag("failure_reason", "geocoding")
                 return None
+            geo = geocoded
 
             municipality = geo["municipality"]
             county = geo["county"]
@@ -683,7 +697,10 @@ async def _agentic_analysis(
     )
 
     # Tools available during analysis
-    tools = [
+    # Annotated because the nested tool schemas mix strings, dicts and lists;
+    # inference narrowed the element type to Collection[str], which made
+    # `t["function"]["name"]` below a type error rather than a lookup.
+    tools: list[dict[str, Any]] = [
         {
             "type": "function",
             "function": {

@@ -160,7 +160,9 @@ async def _fetch_elevations(
 ) -> list[float | None]:
     """Sample 3DEP at each WGS84 point. Returns metres, None where NoData."""
     geometry = {"points": points, "spatialReference": {"wkid": 4326}}
-    params = {
+    # Annotated: the literal mixes str and int (sampleCount), which inference
+    # widens to `object` — a type httpx's params argument does not accept.
+    params: dict[str, str | int] = {
         "geometry": json.dumps(geometry),
         "geometryType": "esriGeometryMultipoint",
         "returnFirstValueOnly": "true",

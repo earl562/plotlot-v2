@@ -511,6 +511,11 @@ class CaliforniaProvider(PropertyProvider):
             # Prefer the recorded ACREAGE (the legal figure); fall back to the
             # assessor parcel's own geometry area (State Plane US-ft → sqft).
             acreage = safe_float(attrs.get("ACREAGE"))
+            # Declared with the optional area: the fallback below yields None
+            # when the assessor publishes neither a recorded acreage nor a
+            # usable polygon area, and that absence is the signal the caller
+            # needs — it is why the lot stays a geometry estimate.
+            result: tuple[float | None, str]
             if acreage > 0:
                 result = (acreage * 43_560, owner)
             else:
