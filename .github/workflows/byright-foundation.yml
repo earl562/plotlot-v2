@@ -82,8 +82,8 @@ jobs:
         working-directory: plotlot
         env:
           DATABASE_URL: 'postgresql+asyncpg://blocked:blocked@localhost:1/blocked'
-        # Temporary fault injection: this draft revision must fail on the absent metric.
-        run: uv run --no-sync python tests/eval/verify_gate_transport.py --omit-municipality
+        # Synthetic transport check; this is not the real-property accuracy cohort.
+        run: uv run --no-sync python tests/eval/verify_gate_transport.py
       - name: Verify browser and host identity contract parity
         working-directory: plotlot
         run: uv run --no-sync pytest -q tests/unit/test_identity_frontend_contract.py
