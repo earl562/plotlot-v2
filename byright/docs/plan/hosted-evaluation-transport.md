@@ -16,4 +16,6 @@ Process completed with exit code 1.
 
 The two preview checks passed while the foundation job failed. The coordinator inspected the failed job's logs before removing the injection. No test expectation, threshold or protection was weakened; the correction restores the complete scorer set. The permanent workflow keeps the actual positive CLI transport run plus negative predicate regression tests. Record the repaired head's hosted result separately after it finishes.
 
+Repaired head `e5db74346d8fd45d0516d88c67258dadb62b598a`: [the actual foundation job passed](https://github.com/earl562/plotlot-v2/actions/runs/48189235166/job/147912378552), as did both preview checks. Exact-head PR gate verified zero failing checks and zero unresolved review threads. PR #24 remains draft. This closes the scoped hosted missing-metric demonstration, not missing-case or real-deal acceptance.
+
 Still required: registered real-case cohorts, denominator/missing/skipped-case validation, critical-case overrides, source freshness and qualified review, actual pipeline outputs, priced success and independent arithmetic tolerances. A passing synthetic metric average is not evidence of any of those. No merge, deployment or human release approval is implied.
