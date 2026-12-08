@@ -73,8 +73,7 @@ jobs:
       - name: Require every registered pricing decision case
         run: |
           report_dir=$(mktemp -d)
-          # Diagnostic revision: leave the wrong-product case unexecuted.
-          pnpm exec vitest run packages/workflows/tests/deal-decision.test.ts -t '^(?!.*wrong-product).*' --reporter=json --outputFile="$report_dir/results.json"
+          pnpm exec vitest run packages/workflows/tests/deal-decision.test.ts --reporter=json --outputFile="$report_dir/results.json"
           node scripts/verify-decision-cases.mjs "$report_dir/results.json"
       - name: Verify offline evaluation rejects missing and invalid metrics
         working-directory: plotlot
