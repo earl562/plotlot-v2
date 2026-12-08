@@ -1,5 +1,7 @@
 # /goal Build And Prove The Seamless ByRight Agentic Harness
 
+> HISTORICAL: superseded by [PlotLot land deal evaluation](plotlot-land-deal-evaluation.goal.md) on December 8, 2026. The user deleted this native goal and authorized the replacement. Status and task-count requirements below are historical, not current execution instructions.
+
 **Status:** Current controlling goal
 
 **Controlling implementation plan:** [ByRight Agentic Land Intelligence](../../.omo/plans/byright-agentic-land-intelligence.md)

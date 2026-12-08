@@ -1,5 +1,7 @@
 # byright-agentic-land-intelligence - Work Plan
 
+> HISTORICAL IMPLEMENTATION INVENTORY: [The replacement goal](../../docs/goals/plotlot-land-deal-evaluation.goal.md) controls execution as of December 8, 2026. The user deleted the previous native goal and explicitly authorized the newly pasted parcel-to-decision/software-factory goal. Preserve completed receipts and reuse sound domain/security design, but Tasks 1–57/F1–F4 are no longer mandatory completion machinery. Do not let historical infrastructure obligations displace accurate comps, defensible acquisition pricing and PlotLot's existing frontend.
+
 ## TL;DR (For humans)
 
 **What you'll get:** PlotLot v2 remains the canonical product host for navigation, Clerk authentication, workspace/project/site/analysis lifecycle, analyst workflow, and customer delivery. ByRight becomes the correct-or-abstain land-intelligence engine behind a versioned JSON/OpenAPI adapter, so every PlotLot view, terminal/API integration, batch, approval, and report resolves the same evidence-linked result from the same durable run.
