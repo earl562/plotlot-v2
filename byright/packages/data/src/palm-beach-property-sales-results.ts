@@ -1,5 +1,6 @@
 import { assertNever, candidateScreenLaneLimit, type Comp, CompSchema } from "@byright/domain"
 import { createEvidenceSnapshot } from "@byright/evidence"
+import { canonicalPalmBeachPcn } from "./palm-beach-property-sales-subject.js"
 import {
   comparePalmBeachSaleRowsForPurpose,
   isPalmBeachNewConstructionResale,
@@ -7,6 +8,7 @@ import {
 } from "./palm-beach-property-sales-quality.js"
 import {
   PALM_BEACH_PROPERTY_SALES_SOURCE_NAME,
+  type DiscoveryPage,
   PalmBeachPropertySaleAttributeSchema,
   type PalmBeachPropertySaleAttributes,
   type PalmBeachPropertySalesHttpClientResult,
@@ -33,11 +35,65 @@ export function createPalmBeachPropertySalesResult(
   input: ResultInput,
 ): PalmBeachPropertySalesResult {
   const parsed = PalmBeachPropertySalesResponseSchema.safeParse(input.response.payload)
-  if (!parsed.success) {
+  if (
+    !parsed.success ||
+    !Number.isInteger(input.response.statusCode) ||
+    input.response.statusCode < 200 ||
+    input.response.statusCode >= 300
+  ) {
     return { kind: "blocked", reason: "Palm Beach sales payload was not ArcGIS JSON." }
   }
-  const rows = parsed.data.features
-    .flatMap((feature) => parseRow(feature.attributes))
+  const parsedRows = parsed.data.features.map((feature) =>
+    PalmBeachPropertySaleAttributeSchema.safeParse(feature.attributes),
+  )
+  const transferLimit = parsed.data.exceededTransferLimit
+  const discovery: DiscoveryPage = {
+    continuation:
+      transferLimit === true ? "more" : transferLimit === false ? "terminal" : "unknown",
+    rows: parsedRows.map((result) => {
+      if (!result.success)
+        return { status: "malformed", parcelId: null, saleDate: null, priceCents: null }
+      const row = result.data
+      const parcelId = canonicalPalmBeachPcn(row.PARID) ?? null
+      const day =
+        typeof row.SALE_DATE === "number" && Number.isFinite(new Date(row.SALE_DATE).getTime())
+          ? new Date(row.SALE_DATE).toISOString().slice(0, 10)
+          : row.SALE_DATE
+      const date =
+        typeof day === "string" && /^\d{4}-\d\d-\d\d$/.test(day)
+          ? new Date(day + "T00:00:00Z")
+          : null
+      const saleDate =
+        date && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day
+          ? String(day)
+          : null
+      const price = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(String(row.PRICE))
+      const priceCents = price
+        ? Number(price[1]) * 100 + Number((price[2] ?? "").padEnd(2, "0"))
+        : null
+      return {
+        parcelId,
+        saleDate,
+        priceCents,
+        status:
+          !parcelId || !saleDate || !priceCents
+            ? "malformed"
+            : parcelId === input.subject.parcelId
+              ? "subject"
+              : matchesPurpose(row, input.lookup.purpose)
+                ? "candidate"
+                : "current-use-mismatch",
+      }
+    }),
+  }
+  const rows = parsedRows
+    .flatMap((result) =>
+      result.success &&
+      (typeof result.data.SALE_DATE !== "number" ||
+        Number.isFinite(new Date(result.data.SALE_DATE).getTime()))
+        ? [result.data]
+        : [],
+    )
     .filter((row) => normalizePcn(row.PARID) !== normalizePcn(input.subject.parcelId))
     .filter((row) => matchesPurpose(row, input.lookup.purpose))
     .sort((left, right) => comparePalmBeachSaleRowsForPurpose(left, right, input.lookup.purpose))
@@ -45,20 +101,17 @@ export function createPalmBeachPropertySalesResult(
   if (rows.length === 0) {
     return {
       kind: "blocked",
+      discovery,
       reason: `${PALM_BEACH_PROPERTY_SALES_SOURCE_NAME} returned 0 ${purposeRowLabel(input.lookup.purpose)}.`,
     }
   }
   return {
     kind: "found",
+    discovery,
     sourceName: PALM_BEACH_PROPERTY_SALES_SOURCE_NAME,
     evidence: createEvidence(input, rows),
     comps: rows.map((row, index) => createComp(row, input, index)),
   }
-}
-
-function parseRow(value: unknown): readonly PalmBeachPropertySaleAttributes[] {
-  const parsed = PalmBeachPropertySaleAttributeSchema.safeParse(value)
-  return parsed.success ? [parsed.data] : []
 }
 
 function matchesPurpose(

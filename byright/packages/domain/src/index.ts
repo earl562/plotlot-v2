@@ -1,4 +1,6 @@
 export * from "./artifacts.js"
+export * from "./comp-packet.js"
+export * from "./acquisition-range.js"
 export * from "./candidate-screen.js"
 export * from "./constants.js"
 export * from "./errors.js"

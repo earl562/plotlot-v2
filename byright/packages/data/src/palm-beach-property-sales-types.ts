@@ -41,11 +41,24 @@ export const PalmBeachPropertySaleAttributeSchema = z.object({
 
 export const PalmBeachPropertySalesResponseSchema = z.object({
   features: z.array(z.object({ attributes: z.unknown() })),
+  error: z.never().optional(),
+  exceededTransferLimit: z.boolean().optional(),
 })
 
 export type PalmBeachPropertySaleAttributes = z.infer<typeof PalmBeachPropertySaleAttributeSchema>
 
 export type PalmBeachPropertySalesPurpose = "land-comps" | "resale-comps"
+
+// Discovery only. This source does not identify a deed event or establish its at-sale product.
+export type DiscoveryPage = Readonly<{
+  continuation: "terminal" | "more" | "unknown"
+  rows: readonly Readonly<{
+    status: "malformed" | "subject" | "current-use-mismatch" | "candidate"
+    parcelId: string | null
+    saleDate: string | null
+    priceCents: number | null
+  }>[]
+}>
 
 export type PalmBeachSalesSitus = {
   readonly street: string
@@ -71,11 +84,13 @@ export type PalmBeachPropertySalesResult =
       readonly sourceName: string
       readonly evidence: EvidenceSnapshot
       readonly comps: readonly Comp[]
+      readonly discovery?: DiscoveryPage
     }
   | {
       readonly kind: "blocked"
       readonly code?: PalmBeachSalesSubjectCode
       readonly reason: string
+      readonly discovery?: DiscoveryPage
     }
 
 export type PalmBeachPropertySalesHttpClientResult =
