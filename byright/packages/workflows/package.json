@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./record-candidate-screen": {
+      "types": "./dist/record-candidate-screen.d.ts",
+      "import": "./dist/record-candidate-screen.js"
+    },
     ".": {
       "types": "./dist/development-opportunity.d.ts",
       "import": "./dist/development-opportunity.js"

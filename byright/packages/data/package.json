@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Palm Beach public property-sales adapter.",
+  "description": "Palm Beach public property-sales adapter and internal candidate-screen persistence.",
   "exports": {
+    "./candidate-screen-store": {
+      "types": "./dist/candidate-screen-store.d.ts",
+      "import": "./dist/candidate-screen-store.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -17,6 +21,8 @@
     "@byright/domain": "workspace:*",
     "@byright/evidence": "workspace:*",
     "ky": "2.0.2",
+    "pg": "8.22.0",
     "zod": "4.4.3"
-  }
+  },
+  "devDependencies": { "@types/pg": "8.20.0" }
 }

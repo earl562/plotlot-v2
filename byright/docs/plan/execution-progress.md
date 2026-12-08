@@ -36,7 +36,7 @@ Next: finish reviewed remaining engine migration toward the real PlotLot-to-harn
 
 ## Known limits
 
-Docker is unavailable at the latest read-only check; real database/cleanup verification remains outstanding. No five-county live pricing success, qualified comp adjudication or production release is asserted. Human evidence/rights/release gates cannot be supplied by coding-agent tests. Continue independent implementation while these prerequisites remain unavailable.
+Docker is now available; source-baseline PostgreSQL verification is recorded below. Destination storage acceptance and production recovery/security remain outstanding. No five-county live pricing success, qualified comp adjudication or production release is asserted. Human evidence/rights/release gates cannot be supplied by coding-agent tests. Continue independent implementation while those prerequisites remain unavailable.
 
 ## Next active increment — R5 workflow migration
 
@@ -63,3 +63,23 @@ Restarting the same disposable container retained the 23 workflow records with t
 Reproduction selection: `pnpm exec vitest run packages/data/tests/persistence.test.ts packages/data/tests/tenant-persistence.test.ts --reporter=verbose`, with `CI=true`, `BYRIGHT_ENABLE_PERSISTENCE_TESTS=true`, `BYRIGHT_ENABLE_NETWORK=false`, `BYRIGHT_ENABLE_LIVE_SOURCE_SMOKE=false`, and `BYRIGHT_ENABLE_LIVE_WEB_SEARCH=false`. Supply `TEST_DATABASE_URL` only for a newly verified invocation-owned loopback database; do not reuse a customer or existing host database. Apply `packages/data/migrations/001_durable_tenant_storage.sql` transactionally first. The run used the local `postgis/postgis:16-3.4` image; temporary passwords and resource identifiers are not preserved in public source.
 
 Next storage work should migrate the reviewed schema and a safely isolated restricted-role verification lane before the complete workflow serializer. Restart is not backup/restore proof; source verification is not destination acceptance. Full backup restore, tenant-bound runtime and privacy-reviewed persisted records remain open.
+
+## Active increment — R6 durable storage
+
+R5 is published at `03f6b6fb7bdab3cf0f5dfffe32a562688b8dbfdf`. [Hosted run 48166757135](https://github.com/earl562/plotlot-v2/actions/runs/48166757135) and all three PR checks passed at that exact head, with zero unresolved review threads. The previous goal turn was verified progress, not a wait or a completion claim.
+
+R6 implementation owner: `durable_storage_r6` (GPT-6.2 Astra); independent reviewer: `storage_review_r6` (GPT-6.2 Astra). Main coordinates this checkpoint and publication. Preserve the original source and frontend. Low-level SQL/migrations belong in the data layer; any workflow adapter validates the existing redacted result without creating a dependency cycle or importing the legacy full serializer/private intake.
+
+Adapt the source's scoped run/revision patterns for immutable redacted candidate-screen history, transaction rollback, content-hash verification, expected revisions and idempotent retry. Require tenant/workspace scoped keys and restricted-role real PostgreSQL tests; supplied scope does not prove authenticated identity. Source plaintext labeled as AES must not be copied. A new destination migration lineage must not masquerade as an in-place upgrade of the legacy database.
+
+Use invocation-owned disposable databases only: unique resources, dynamic loopback port, generated test credential, ownership and endpoint verification, and exact-ID cleanup. Never run the unsafe fixed-port source launcher or delete unrelated resources. Prove a valid R5-result write/read, negative isolation/rollback/integrity cases, and restart using recomputed payload hashes. R6 is in progress and not yet verified; no public API activation, customer data, price or release is authorized by this increment.
+
+### R6 local verification checkpoint
+
+R6 is now implemented and independently approved locally; exact-head hosted verification remains required after publication. The interrupted prior turn made progress rather than restarting: its store, migration and real-test findings were reconciled, then the existing workers resumed. No invocation-owned test resources were live at resumption.
+
+The adapted data-layer store persists the strict, redacted R5 result as plaintext, with transaction-local tenant/workspace scope, immutable run/revision rows, optimistic expected revisions, conflict-checked idempotent append, and a one-to-one host/engine run binding. The internal workflow seam compares separately supplied scope before reads; this is not authentication or command deduplication before provider access. Migration version/checksum installation is transactionally locked and applies only to an empty dedicated namespace.
+
+Primary verification: frozen install, build and 128 workspace tests passed; all 91 host contract tests and host lint/format passed. Independent reviewer verified the 19-file code freeze SHA-256 `6d93a8d0fc06f82e3eef19c7c71430d778024b427f6279dc90bf1fe1902b98a1`, all 128 tests, eight real PostgreSQL scenarios (nine including their parent, zero skipped), and 18 offline R5 outcomes spanning all 14 terminal codes with no network. Real tests cover restricted-role tenant/workspace isolation, retries/conflicts, rollback, immutable rows, concurrent run binding, input snapshots, migration history drift, hash-checked reads and restart. Two observed failures—extending a corrupted head and binding two engine runs to one host run—were reproduced and fixed before approval.
+
+The test container/volume inventory was empty afterward; the primary coordinator independently confirmed cleanup and that the unrelated database was still running. The new CI step runs the same disposable PostgreSQL lane, using an explicitly pulled digest-pinned public image. No public routes or frontend changed. See `r6-candidate-storage.md` for provenance and bounds: no authentication, encryption, full replay, backup restoration, customer data, verified comps, pricing or release is established by this increment.

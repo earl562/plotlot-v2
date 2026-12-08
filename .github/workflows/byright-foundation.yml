@@ -53,3 +53,7 @@ jobs:
         env:
           BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: pnpm verify
+      - name: Verify scoped immutable R5 results on disposable PostgreSQL
+        run: |
+          docker pull "$(node --input-type=module -e 'import { image } from "./packages/data/verification/owned-postgres.mjs"; process.stdout.write(image)')"
+          pnpm verify:storage

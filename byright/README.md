@@ -39,6 +39,21 @@ the real property-sales adapter. Completed screen steps do **not** establish Loc
 Capacity. The result reports candidate counts and redacted attempts, never a verified comp, price
 or release. No public transport or endpoint is installed. See the [R5 workflow receipt](docs/plan/r5-workflow-migration.md).
 
+The internal `@byright/workflows/record-candidate-screen` operation can append that redacted
+result to a scoped, immutable PostgreSQL revision. This is a plaintext internal test path, not
+authorization, private intake storage or a public run. For the required separate database check,
+start a **local** Docker daemon, build the packages above, and run from `byright/`:
+
+```sh
+docker pull "$(node --input-type=module -e 'import { image } from "./packages/data/verification/owned-postgres.mjs"; process.stdout.write(image)')"
+pnpm verify:storage
+```
+
+The first command fetches the digest-pinned verification image only if needed. The runner never
+pulls an image or accepts a database URL. It creates its own volume/container on a random loopback
+port, restarts PostgreSQL, verifies data and scope, then removes only its verified resources.
+See the [R6 storage receipt](docs/plan/r6-candidate-storage.md) for the schema lineage and limits.
+
 ## Import boundary and migration map
 
 The canonical domain files and four test/helper files under `packages/domain/` retain their original
@@ -55,7 +70,7 @@ published copies are replaced with logical names. Unimported paths in that plan 
 - Not imported: raw leads, address/APN examples from uncertain provenance, live smoke inputs,
   individual real-lead fingerprints, historical evidence manifests, credentials, environment files or generated local state.
   Two domain test suites with potentially private examples stay in the protected source.
-- Other data adapters, the wider evidence package, storage/migrations, retrieval, valuation,
+- Other data adapters, the wider evidence package, full workflow/evidence storage, retrieval, valuation,
   runtime harness and skills, evaluation, jobs, API, diagnostic UIs and product-host wiring are **not**
   yet migrated. They need separate source and fixture review; never replace an adjudicated real case
   with synthetic data and present it as equivalent evidence.

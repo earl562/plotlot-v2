@@ -1,4 +1,4 @@
-import { assertNever, type Comp, CompSchema } from "@byright/domain"
+import { assertNever, candidateScreenLaneLimit, type Comp, CompSchema } from "@byright/domain"
 import { createEvidenceSnapshot } from "@byright/evidence"
 import {
   comparePalmBeachSaleRowsForPurpose,
@@ -28,7 +28,6 @@ type ResultInput = {
 }
 
 const squareFeetPerAcre = 43_560
-const maxRows = 10
 
 export function createPalmBeachPropertySalesResult(
   input: ResultInput,
@@ -42,7 +41,7 @@ export function createPalmBeachPropertySalesResult(
     .filter((row) => normalizePcn(row.PARID) !== normalizePcn(input.subject.parcelId))
     .filter((row) => matchesPurpose(row, input.lookup.purpose))
     .sort((left, right) => comparePalmBeachSaleRowsForPurpose(left, right, input.lookup.purpose))
-    .slice(0, maxRows)
+    .slice(0, candidateScreenLaneLimit)
   if (rows.length === 0) {
     return {
       kind: "blocked",

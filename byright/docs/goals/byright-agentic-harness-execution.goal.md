@@ -18,6 +18,16 @@ The user explicitly authorized continued implementation and activated the existi
 
 The active native Goal provides continuation subject to the platform lifecycle. The read-only PR gate does not independently install an always-on repair agent. Keep activation status and evidence current; do not claim completed migration or production readiness from a passing foundation check.
 
+### Current resume checkpoint — December 8, 2026
+
+The user reported starting the Goal and requested this update; the runtime was rechecked and is active. Its objective-edit operation is unavailable: this file updates the execution contract, not the app's historical objective text. If the app offers objective editing, replace that historical text with this controlling goal rather than creating a second execution owner.
+
+- Resume in the isolated `plotlot-v2` delivery worktree on `byright/five-county-engine`, not the preserved source checkout. Last published checkpoint: `03f6b6fb7bdab3cf0f5dfffe32a562688b8dbfdf` (R5). Preserve all pending R6 changes.
+- Completed foundation: five-county contracts, identity-safe Palm Beach candidate screening and redacted workflow traces. These are partial dependencies, not verified comps or an acquisition recommendation.
+- R6 durable candidate-screen storage has local implementation/review receipts in `docs/plan/execution-progress.md` and `docs/plan/r6-candidate-storage.md`; it is not yet committed or hosted-verified. Do not redo that implementation or describe it as shipped.
+- Next action: reconcile the pending R6 diff with its reviewed freeze, commit the owned increment, verify the exact commit, publish to the existing PR #24 and run its head-bound CI/review repair gate. Then proceed through the remaining authenticated runtime, evidence/comp qualification, deterministic acquisition pricing and existing-frontend integration dependencies.
+- Continue using GPT-6.2 for complex work and independent high-risk review. Completion still requires the five-county product outcomes and human acceptance, not merely passing storage or synthetic tests.
+
 ## Authorization gate
 
 Do not execute this goal merely because this file exists. Start only after the user gives a separate, explicit go-ahead in the Codex task. Before that approval, do not create a branch, commit, call a credentialed provider, change product code, or perform an external write.

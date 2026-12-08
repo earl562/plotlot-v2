@@ -1,5 +1,4 @@
-import { assertNever } from "@byright/domain"
-import type { SalesAttempt } from "./sales-attempts.js"
+import { assertNever, type CandidateScreenV1 } from "@byright/domain"
 import type { PalmBeachPropertySalesHttpClient, PalmBeachSalesSubjectCode } from "@byright/data"
 
 export type OpportunityStageStatus = "not-started" | "completed" | "blocked"
@@ -16,8 +15,8 @@ export type OpportunityStageSummary = {
   readonly legalCapacity: OpportunityStageStatus
   readonly developmentPrograms: OpportunityStageStatus
   readonly marketEvidence: OpportunityStageStatus
-  readonly underwriting: OpportunityStageStatus
-  readonly review: OpportunityStageStatus
+  readonly underwriting: "not-started"
+  readonly review: "not-started"
 }
 
 export function createOpportunityStageSummary(
@@ -105,16 +104,4 @@ export type DevelopmentOpportunityDependencies = {
 
 export type CandidateCounts = Readonly<Record<"land" | "finished-sale", number>>
 
-export type OpportunityAnalysis = {
-  readonly executionScope: "candidate-screen-only"
-  readonly legalCapacityStatus: "not-adjudicated"
-  readonly trace: readonly OpportunityStage[]
-  readonly salesAttempts: readonly SalesAttempt[]
-  readonly stages: OpportunityStageSummary
-  readonly code: ReviewCode
-  readonly candidateCounts: CandidateCounts
-  readonly verifiedCompCount: 0
-  readonly pricingStatus: "unpriced"
-  readonly decision: "review"
-  readonly releaseStatus: "blocked"
-}
+export type OpportunityAnalysis = CandidateScreenV1
