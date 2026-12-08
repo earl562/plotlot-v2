@@ -15,6 +15,12 @@ on:
       - 'plotlot/tests/conftest.py'
       - 'plotlot/tests/security/**'
       - 'plotlot/tests/unit/test_identity_runner.py'
+      - 'plotlot/tests/unit/test_ci_eval_gate.py'
+      - 'plotlot/tests/unit/test_eval_flow.py'
+      - 'plotlot/tests/unit/test_identity_frontend_contract.py'
+      - 'plotlot/frontend/**'
+      - 'plotlot/scripts/ci_eval_gate.py'
+      - 'plotlot/src/plotlot/pipeline/eval_flow.py'
       - 'plotlot/tests/storage/**'
       - 'plotlot/scripts/contracts/**'
       - 'plotlot/tests/contracts/**'
@@ -62,6 +68,23 @@ jobs:
         env:
           BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: pnpm verify
+      - name: Verify offline evaluation rejects missing and invalid metrics
+        working-directory: plotlot
+        env:
+          PLOTLOT_ENVIRONMENT: test
+          MLFLOW_TRACKING_URI: 'sqlite:///:memory:'
+          PLOTLOT_USE_CODEX_OAUTH: 'false'
+          DATABASE_URL: 'postgresql+asyncpg://blocked:blocked@localhost:1/blocked'
+        run: uv run --no-sync pytest -q tests/unit/test_ci_eval_gate.py tests/unit/test_eval_flow.py
+      - name: Verify browser and host identity contract parity
+        working-directory: plotlot
+        run: uv run --no-sync pytest -q tests/unit/test_identity_frontend_contract.py
+      - name: Verify authenticated frontend transport
+        working-directory: plotlot/frontend
+        run: |
+          npm ci
+          npx --no-install tsc --noEmit --incremental false
+          npm run test:ui
       - name: Verify authenticated workspace admission on migrated PostgreSQL
         working-directory: plotlot
         run: |
