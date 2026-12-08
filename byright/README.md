@@ -12,7 +12,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm verify
 ```
 
-This checks generated-client freshness, compiles the domain, contracts and Palm Beach adapter subset,
+This checks generated-client freshness, compiles the domain, contracts, Palm Beach adapter and candidate-screen workflow,
 runs their public-fixture suites, and checks the existing
 host's accepted and absent-persona fixtures against the historical decision contract. The JSON receipt
 reports the Git revision, lockfile hash, default 90 and opt-in 110 inventory coordinates and zero
@@ -32,6 +32,12 @@ in `byright/`, run `pnpm generate:plotlot-client` and `pnpm verify`.
 After build, a workspace consumer can import the generated client, types and schema validator from
 `@byright/contracts` and the source schema from `@byright/contracts/openapi.json`. The generated
 client delegates I/O to the caller's transport; it does not start an engine, authenticate, or price.
+
+The internal `@byright/workflows` package accepts the generated command and scoped observation
+readers. Its offline example exercises one Palm Beach single-family build-to-sell screen through
+the real property-sales adapter. Completed screen steps do **not** establish Local Truth or Legal
+Capacity. The result reports candidate counts and redacted attempts, never a verified comp, price
+or release. No public transport or endpoint is installed. See the [R5 workflow receipt](docs/plan/r5-workflow-migration.md).
 
 ## Import boundary and migration map
 

@@ -47,9 +47,17 @@ export type PalmBeachPropertySaleAttributes = z.infer<typeof PalmBeachPropertySa
 
 export type PalmBeachPropertySalesPurpose = "land-comps" | "resale-comps"
 
+export type PalmBeachSalesSitus = {
+  readonly street: string
+  readonly municipality: string
+}
+
+export type PalmBeachSalesSubjectCode = "sales-subject-ambiguous" | "sales-subject-conflict"
+
 export type PalmBeachPropertySalesLookupInput = {
   readonly address: string
   readonly parcelId: string
+  readonly expectedSitus?: PalmBeachSalesSitus
   readonly existingUse?: string
   readonly lotAreaSquareFeet?: number
   readonly maxAllowedUnits?: number
@@ -66,6 +74,7 @@ export type PalmBeachPropertySalesResult =
     }
   | {
       readonly kind: "blocked"
+      readonly code?: PalmBeachSalesSubjectCode
       readonly reason: string
     }
 
@@ -113,5 +122,6 @@ export type PalmBeachPropertySalesSubject =
     }
   | {
       readonly kind: "blocked"
+      readonly code?: PalmBeachSalesSubjectCode
       readonly reason: string
     }

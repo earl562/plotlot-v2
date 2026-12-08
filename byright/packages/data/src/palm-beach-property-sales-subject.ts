@@ -4,6 +4,7 @@ import {
   type PalmBeachPropertySalesHttpClientResult,
   PalmBeachPropertySalesResponseSchema,
   type PalmBeachPropertySalesSubject,
+  type PalmBeachSalesSitus,
 } from "./palm-beach-property-sales-types.js"
 
 const subjectResponseSchema = PalmBeachPropertySalesResponseSchema.extend({
@@ -26,6 +27,7 @@ export function canonicalPalmBeachPcn(value: unknown): string | undefined {
 export function extractPalmBeachPropertySalesSubject(
   pcn: string,
   response: Extract<PalmBeachPropertySalesHttpClientResult, { readonly kind: "json" }>,
+  expectedSitus?: PalmBeachSalesSitus,
 ): PalmBeachPropertySalesSubject {
   const requested = canonicalPalmBeachPcn(pcn)
   if (requested === undefined) return { kind: "blocked", reason: "Invalid Palm Beach subject PCN." }
@@ -41,7 +43,11 @@ export function extractPalmBeachPropertySalesSubject(
     return { kind: "blocked", reason: "Palm Beach sales subject lookup returned no parcel row." }
   }
   if (others.length !== 0) {
-    return { kind: "blocked", reason: "Palm Beach sales subject lookup returned multiple rows." }
+    return {
+      kind: "blocked",
+      code: "sales-subject-ambiguous",
+      reason: "Palm Beach sales subject lookup returned multiple rows.",
+    }
   }
   const attributes = subjectAttributesSchema.safeParse(first.attributes)
   if (!attributes.success) {
@@ -52,7 +58,29 @@ export function extractPalmBeachPropertySalesSubject(
     canonicalPalmBeachPcn(PARID) !== requested ||
     (PARCEL_NUMBER !== undefined && canonicalPalmBeachPcn(PARCEL_NUMBER) !== requested)
   ) {
-    return { kind: "blocked", reason: "Palm Beach sales subject PCN did not match the request." }
+    return {
+      kind: "blocked",
+      code: "sales-subject-conflict",
+      reason: "Palm Beach sales subject PCN did not match the request.",
+    }
+  }
+  if (
+    expectedSitus !== undefined &&
+    (!sameSitus(attributes.data.SITE_ADDR_STR, expectedSitus.street) ||
+      !sameSitus(attributes.data.MUNICIPALITY, expectedSitus.municipality))
+  ) {
+    return {
+      kind: "blocked",
+      code: "sales-subject-conflict",
+      reason: "Palm Beach sales subject situs did not match the corroborated parcel.",
+    }
   }
   return { kind: "found", neighborhood: NBHD, parcelId: PARID }
+}
+
+function sameSitus(observed: string | null, expected: string): boolean {
+  const normalize = (text: string) => text.trim().replaceAll(/\s+/g, " ").toUpperCase()
+  return (
+    observed !== null && expected.trim().length > 0 && normalize(observed) === normalize(expected)
+  )
 }

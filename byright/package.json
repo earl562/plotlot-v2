@@ -8,8 +8,8 @@
     "node": "24.23.0"
   },
   "scripts": {
-    "build": "tsc -b packages/data packages/contracts && tsc -p packages/contracts/tsconfig.tests.json",
-    "test": "vitest run packages/domain/tests packages/contracts/tests packages/data/tests",
+    "build": "tsc -b packages/workflows && tsc -p packages/contracts/tsconfig.tests.json && tsc -p packages/workflows/tsconfig.tests.json",
+    "test": "vitest run packages/domain/tests packages/contracts/tests packages/data/tests packages/workflows/tests",
     "generate:plotlot-client": "node scripts/generate-plotlot-client.mjs",
     "verify": "node scripts/generate-plotlot-client.mjs --check && pnpm run build && pnpm test && node scripts/verify-ledger.mjs"
   },

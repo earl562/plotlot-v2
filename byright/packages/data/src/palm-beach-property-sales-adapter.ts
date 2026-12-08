@@ -55,6 +55,7 @@ export function createPalmBeachPropertySalesClient(
       const lookup: PalmBeachPropertySalesLookupInput = {
         ...input,
         parcelId: pcn,
+        ...(input.expectedSitus === undefined ? {} : { expectedSitus: { ...input.expectedSitus } }),
         ...(input.point === undefined ? {} : { point: { ...input.point } }),
       }
       const subjectResponse = await httpClient.querySubjectByPcn(pcn)
@@ -107,12 +108,16 @@ function createPalmBeachPropertySalesHttpClient(input: {
 async function lookupSalesForSubject(
   input: SubjectSalesLookupInput,
 ): Promise<PalmBeachPropertySalesResult> {
-  const subject = extractPalmBeachPropertySalesSubject(input.lookup.parcelId, input.subjectResponse)
+  const subject = extractPalmBeachPropertySalesSubject(
+    input.lookup.parcelId,
+    input.subjectResponse,
+    input.lookup.expectedSitus,
+  )
   switch (subject.kind) {
     case "found":
       break
     case "blocked":
-      return { kind: "blocked", reason: subject.reason }
+      return subject
     default:
       return assertNever(subject)
   }
