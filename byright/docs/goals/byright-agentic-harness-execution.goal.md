@@ -4,6 +4,20 @@
 
 **Controlling implementation plan:** [ByRight Agentic Land Intelligence](../../.omo/plans/byright-agentic-land-intelligence.md)
 
+## Active execution reconciliation — December 8, 2026
+
+The user explicitly authorized continued implementation and activated the existing native Goal on December 8, 2026. Its active status was confirmed. The native objective text still describes the historical scope; the exposed controls cannot edit that text. This reconciliation and the user's latest instructions control execution, not obsolete San Diego or RentCast clauses. Do not create a duplicate Goal or mark unfinished work complete to replace its metadata.
+
+- Destination: `earl562/plotlot-v2`, branch `byright/five-county-engine`, draft PR #24. Preserve PlotLot's existing frontend; migrate reviewed engine code into `byright/` without replacing the host application.
+- Verified starting commit: `8c33ae0fc951f85d990a977888d8b72dabb642d1`. Controlling plan SHA-256: `017b4b00ca8f60b8f884f1bdaed83e1273b04eadd8e1dd2c86b8c9b44112293b`. Task receipts must identify their actual later commit; this baseline is not proof of later changes.
+- Launch counties: Miami-Dade, Broward, Palm Beach (including West Palm Beach), Mecklenburg and Gaston. No San Diego activation; RentCast remains disabled. Accurate independently verified comps and a defensible low/base/high acquisition range remain first-release requirements.
+- The public foundation is partial, not the full engine. Continue with the generated host/engine contracts, identity-safe data adapters, and remaining runtime dependencies in reviewed increments. Preserve original implementations and private source data; do not publish private leads or replace real adjudication with synthetic fixtures.
+- Use GPT-6.2 for complex migration, financial correctness and independent review. Keep worker ownership disjoint. Continue ready work and repair actionable PR failures in this session without per-task approval; retain a durable [execution checkpoint](../plan/execution-progress.md).
+- Scope commit/push/check/repair to this PR. No automatic merge, production deployment, paid-service activation, credential changes or approval bypass. Existing non-production preview checks may run.
+- Tests must demonstrate user-relevant behavior and independent invariants. Redacted traces aid diagnosis but are not truth labels. Separate successful priced cases, justified abstentions, synthetic tests, unavailable environments and human-only release evidence.
+
+The active native Goal provides continuation subject to the platform lifecycle. The read-only PR gate does not independently install an always-on repair agent. Keep activation status and evidence current; do not claim completed migration or production readiness from a passing foundation check.
+
 ## Authorization gate
 
 Do not execute this goal merely because this file exists. Start only after the user gives a separate, explicit go-ahead in the Codex task. Before that approval, do not create a branch, commit, call a credentialed provider, change product code, or perform an external write.
@@ -20,7 +34,7 @@ Completion means correct-or-abstain behavior, not a forced answer. Every accepte
 
 ## Frontend connection and operating workspace
 
-PlotLot’s existing frontend is the sole customer-facing workspace. Preserve its navigation, authentication and lifecycle; keep ByRight private and deterministic.
+PlotLot’s existing frontend is the sole customer-facing workspace. Preserve its navigation, authentication and lifecycle; keep ByRight execution server-side and deterministic, with private customer data and evidence.
 
 `Existing PlotLot screen → authenticated PlotLot API → versioned generated host/engine contract → ByRight harness → durable events and revision-bound projection → PlotLot screen`.
 
@@ -99,13 +113,13 @@ The pilot product must support workspace provisioning, CSV/XLSX/export-file mapp
 
 ## Bootstrap and production boundary
 
-Before customer revenue, use free-tier and open-source software. The internal Bootstrap Deployment Profile must run locally or on a user-controlled host with Docker Compose, ByRight web/API/jobs, PostgreSQL/PostGIS, Keycloak OIDC with MFA, MinIO-compatible private object storage, OpenTelemetry Collector, Prometheus, Grafana, Loki, and Caddy TLS for non-local staging. A free hosted preview may contain sanitized demo data only and is permanently non-releasable.
+Before customer revenue, use free-tier and open-source software. The internal Bootstrap Deployment Profile must run locally or on a user-controlled host with Docker Compose, PlotLot's existing web frontend and ByRight API/jobs, PostgreSQL/PostGIS, Keycloak OIDC with MFA, MinIO-compatible private object storage, OpenTelemetry Collector, Prometheus, Grafana, Loki, and Caddy TLS for non-local staging. A free hosted preview may contain sanitized demo data only and is permanently non-releasable.
 
 Customer data, licensed production payloads, and releasable priced Decisions require a separate Production Deployment Gate. It must fail closed unless non-placeholder secrets, TLS, MFA, tenant row-level security, private storage, transactional migrations, atomic writes, encrypted backup and point-in-time recovery, restore proof, retention/deletion/legal hold, rights enforcement, monitoring/alerts, incident ownership, capacity and cost budgets, key rotation, staged rollout, and rollback all pass. Default pilot payload retention is 90 days after termination; retain only redacted approval/audit hashes for one year unless earlier deletion, provider rules, or a documented legal hold controls.
 
 ## Execution protocol
 
-1. Read `CONTEXT.md`, `.omo/drafts/byright-agentic-land-intelligence.md`, the complete controlling plan, referenced ADRs, and repository instructions before editing.
+1. Read the repository instructions, the complete controlling plan, migration inventory and active execution checkpoint before editing. Historical `CONTEXT.md`, draft and ADR references remain in the protected source until reviewed migration; record unavailable artifacts instead of fabricating their contents or copying private metadata.
 2. Follow the controlling dependency matrix and the reconciliation inventory. Tasks 1, 2, 4 and 37 have historical receipts; neither restart them nor treat their historical results as current five-county proof. Reuse newer protocol and storage work and revalidate at the release SHA pair.
 3. Preserve all user work, establish a reviewed Git baseline only after the authorization gate, use the plan's exclusive write ownership, and bind every task result to the exact full commit SHA, lockfile hash, migration head, environment mode, execution clock, and relevant source/policy/parser/agent/skill/tool/model versions.
 4. Task 37 must create `EvidenceManifestV1`, `FinalVerificationVerdictV1`, `pnpm test:task -- <N>`, and `pnpm verify:final -- F1|F2|F3|F4`. Every later task must register and agent-execute its exact happy and failure scenarios. Missing, skipped, stale, unregistered, self-reported, fixture-only, or assertion-free evidence fails.

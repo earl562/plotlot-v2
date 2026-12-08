@@ -5,7 +5,13 @@ on:
     branches: [feat/plotlot-production-agentic-harness-mvp]
     paths:
       - 'byright/**'
-      - 'plotlot/tests/contracts/goldens/**'
+      - 'plotlot/src/plotlot/protocol/**'
+      - 'plotlot/src/plotlot/api/main.py'
+      - 'plotlot/scripts/contracts/**'
+      - 'plotlot/tests/contracts/**'
+      - 'plotlot/pyproject.toml'
+      - 'plotlot/uv.lock'
+      - 'artifacts/contracts/**'
       - '.github/workflows/byright-foundation.yml'
 
 permissions:
@@ -19,7 +25,7 @@ jobs:
   verify:
     name: ByRight domain and host fixture
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: byright
@@ -36,6 +42,13 @@ jobs:
         run: npm install --global --ignore-scripts pnpm@10.23.0
       - name: Frozen dependency install
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install pinned uv
+        run: pipx install uv==0.11.7
+      - name: Verify host runtime and canonical OpenAPI export
+        working-directory: plotlot
+        run: |
+          uv sync --frozen --python 3.12 --extra dev --extra eval
+          uv run --no-sync pytest -q tests/contracts/test_engine_protocol.py tests/contracts/test_openapi_snapshot.py tests/contracts/test_protocol_runtime_errors.py
       - name: Verify domain and host fixture
         env:
           BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}

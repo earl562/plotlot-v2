@@ -1,9 +1,9 @@
-# ByRight domain foundation inside PlotLot
+# ByRight foundation inside PlotLot
 
 This is a **runnable public subset**, not the full engine, a second web app, or an operating investment service.
 PlotLot retains its existing frontend, authentication and lifecycle. No providers or customer systems are contacted by this suite.
 
-## Run the same gate as the draft PR
+## Run the offline checks
 
 From `byright/`, with Node 24.23.0 and pnpm 10.23.0:
 
@@ -12,11 +12,26 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm verify
 ```
 
-This compiles the domain package, runs the three original public-fixture suites, and checks the existing
+This checks generated-client freshness, compiles the domain, contracts and Palm Beach adapter subset,
+runs their public-fixture suites, and checks the existing
 host's accepted and absent-persona fixtures against the historical decision contract. The JSON receipt
 reports the Git revision, lockfile hash, default 90 and opt-in 110 inventory coordinates and zero
 promotions. An old synthetic Miami ceiling tests interoperability, **not** a valid price or current
 municipality support. No independent comp or live-source valuation is certified.
+
+For the host side of the PR gate, from the host's `plotlot/` Python directory:
+
+```sh
+uv sync --frozen --python 3.12 --extra dev --extra eval
+uv run --no-sync pytest -q tests/contracts/test_engine_protocol.py tests/contracts/test_protocol_runtime_errors.py tests/contracts/test_openapi_snapshot.py
+```
+
+Regenerate only from the same checkout: in `plotlot/`, run
+`uv run --no-sync python -m scripts.contracts.export_openapi --output ../artifacts/contracts/plotlot-openapi.json`;
+in `byright/`, run `pnpm generate:plotlot-client` and `pnpm verify`.
+After build, a workspace consumer can import the generated client, types and schema validator from
+`@byright/contracts` and the source schema from `@byright/contracts/openapi.json`. The generated
+client delegates I/O to the caller's transport; it does not start an engine, authenticate, or price.
 
 ## Import boundary and migration map
 
@@ -29,17 +44,19 @@ The [plan](.omo/plans/byright-agentic-land-intelligence.md) retains its scope; m
 published copies are replaced with logical names. Unimported paths in that plan describe future work.
 
 - Included: domain schemas, identity, issued registry, support ledger, decision/projection contracts,
-  already-public-test verification, and five-county delivery requirements.
+  already-public-test verification, five-county delivery requirements, generated host bindings and
+  the bounded Palm Beach property-sales/evidence subset. See the [R3 contract receipt](docs/plan/r3-contract-migration.md).
 - Not imported: raw leads, address/APN examples from uncertain provenance, live smoke inputs,
   individual real-lead fingerprints, historical evidence manifests, credentials, environment files or generated local state.
   Two domain test suites with potentially private examples stay in the protected source.
-- Data adapters, generated contracts and protocol client, storage/migrations, retrieval, valuation,
+- Other data adapters, the wider evidence package, storage/migrations, retrieval, valuation,
   runtime harness and skills, evaluation, jobs, API, diagnostic UIs and product-host wiring are **not**
   yet migrated. They need separate source and fixture review; never replace an adjudicated real case
   with synthetic data and present it as equivalent evidence.
-- Next contract migration: extend the host's canonical county schema and export OpenAPI before generating
-  engine bindings. Representation is not promotion. Adapter fixes require independent subject/neighbor
-  proofs. The current source checkout remains intact for both.
+- New opportunity commands admit only the five targets below. Valid requests still return a typed
+  `503 ENGINE_UNAVAILABLE`; San Diego and other out-of-scope new commands return `422 REQUEST_INVALID`.
+  Historical read projections are untouched. Representation is not promotion; live adapter coverage
+  still requires independent subject/neighbor proof.
 
 Five targets: Miami-Dade, Broward, Palm Beach (including West Palm Beach), Mecklenburg and Gaston.
 No San Diego activation or RentCast. Nothing here approves live comp evidence, prices or release.

@@ -12,7 +12,7 @@ from plotlot.protocol.contexts import ActorContextV1, PlotLotHostContextV1
 class OpportunitySubjectV1(ProtocolModel):
     external_id: str = Field(min_length=1, max_length=200)
     address: str = Field(min_length=5, max_length=300)
-    county: Literal["miami-dade", "broward", "palm-beach", "san-diego"]
+    county: Literal["miami-dade", "broward", "palm-beach", "mecklenburg", "gaston"]
     municipality: str = Field(min_length=1, max_length=200)
     development_program_id: str = Field(min_length=1, max_length=200)
     parcel_id: str | None = Field(default=None, min_length=1, max_length=200)

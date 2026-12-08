@@ -1,0 +1,22 @@
+{
+  "name": "@byright/data",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Palm Beach public property-sales adapter.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@byright/domain": "workspace:*",
+    "@byright/evidence": "workspace:*",
+    "ky": "2.0.2",
+    "zod": "4.4.3"
+  }
+}

@@ -39,6 +39,8 @@ def test_openapi_export_is_byte_deterministic(tmp_path: Path) -> None:
     first_bytes = first.read_bytes()
     second_bytes = second.read_bytes()
     assert first_bytes == second_bytes
+    host_snapshot = Path(__file__).resolve().parents[3] / "artifacts/contracts/plotlot-openapi.json"
+    assert first_bytes == host_snapshot.read_bytes(), "regenerate the canonical host snapshot"
     assert hashlib.sha256(first_bytes).hexdigest() == hashlib.sha256(second_bytes).hexdigest()
     assert json.loads(first_bytes)["info"]["version"] == "1.0.0"
 
