@@ -1,0 +1,22 @@
+# Repository-root context, default deny. Do not send leads, local builds, env files, or tests.
+**
+!byright/package.json
+!byright/pnpm-lock.yaml
+!byright/pnpm-workspace.yaml
+!byright/tsconfig.base.json
+!byright/packages/*/package.json
+!byright/packages/*/tsconfig.json
+!byright/packages/*/src/**/*.ts
+!byright/packages/contracts/src/generated/openapi.json
+!byright/packages/data/migrations/*.sql
+!plotlot/pyproject.toml
+!plotlot/uv.lock
+!plotlot/src/plotlot/**/*.py
+!plotlot/src/plotlot/**/*.yaml
+!plotlot/alembic.ini
+!plotlot/alembic/env.py
+!plotlot/alembic/versions/*.py
+**/.*
+**/.*/**
+**/__pycache__/**
+**/node_modules/**
