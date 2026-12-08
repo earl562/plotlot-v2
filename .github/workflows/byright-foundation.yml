@@ -18,6 +18,8 @@ on:
       - 'plotlot/tests/unit/test_ci_eval_gate.py'
       - 'plotlot/tests/unit/test_eval_flow.py'
       - 'plotlot/tests/unit/test_identity_frontend_contract.py'
+      - 'plotlot/tests/eval/verify_gate_transport.py'
+      - 'plotlot/tests/eval/scorers.py'
       - 'plotlot/frontend/**'
       - 'plotlot/scripts/ci_eval_gate.py'
       - 'plotlot/src/plotlot/pipeline/eval_flow.py'
@@ -76,6 +78,12 @@ jobs:
           PLOTLOT_USE_CODEX_OAUTH: 'false'
           DATABASE_URL: 'postgresql+asyncpg://blocked:blocked@localhost:1/blocked'
         run: uv run --no-sync pytest -q tests/unit/test_ci_eval_gate.py tests/unit/test_eval_flow.py
+      - name: Verify actual offline metric gate transport
+        working-directory: plotlot
+        env:
+          DATABASE_URL: 'postgresql+asyncpg://blocked:blocked@localhost:1/blocked'
+        # Temporary fault injection: this draft revision must fail on the absent metric.
+        run: uv run --no-sync python tests/eval/verify_gate_transport.py --omit-municipality
       - name: Verify browser and host identity contract parity
         working-directory: plotlot
         run: uv run --no-sync pytest -q tests/unit/test_identity_frontend_contract.py
