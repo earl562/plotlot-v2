@@ -83,6 +83,8 @@ on dynamic loopback ports; it does not accept an external DSN. A signed syntheti
 the actual FastAPI → Node → R6 path. A new Python interpreter with new database pools runs GET and
 exact POST retry; the restricted R6 audit confirms one matching revision/hash and a disabled,
 not-attempted observation. No customer data, actual production keys or live provider features are
-used. Other tests cover concurrent starts, uncertain dispatch, changed subject, token rotation,
-revocation, limits, scope denials and rollback. An unauthenticated frontend, verified comparable
-sales, acquisition ranges, live rights and production readiness are not proved here.
+used. On the final host freeze, the joint case passed, 118 targeted host/security/contract checks
+passed, and 1,894 host unit tests passed. Other tests cover concurrent starts, uncertain dispatch,
+changed subject, token rotation, revocation, limits, scope denials and rollback. The authenticated
+frontend flow, verified comparable sales, acquisition ranges, live rights and production readiness
+are not proved here.
