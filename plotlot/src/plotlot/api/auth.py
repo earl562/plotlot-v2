@@ -10,7 +10,7 @@ import httpx
 import jwt
 from fastapi import HTTPException, Request, status
 from jwt.algorithms import RSAAlgorithm
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from plotlot.api.auth_types import (
     Actor,
@@ -97,6 +97,8 @@ class ClerkJWTVerifier:
         self._keys: dict[str, dict[str, str]] = {}
 
     def _refresh_keys(self) -> None:
+        if not self._jwks_url:
+            raise jwt.InvalidTokenError("JWT verifier is not configured")
         jwks = self._fetch_jwks(self._jwks_url)
         self._keys = {
             key["kid"]: key
@@ -149,7 +151,13 @@ class ClerkJWTVerifier:
             raise jwt.InvalidTokenError("JWT audience is invalid") from exc
         except jwt.InvalidSignatureError as exc:
             raise jwt.InvalidTokenError("JWT signature verification failed") from exc
-        claims = _ClerkClaims.model_validate(payload)
+        except (TypeError, OverflowError) as exc:
+            # PyJWT coerces NumericDate values with int(); non-scalars can escape its JWT errors.
+            raise jwt.InvalidTokenError("JWT claims are malformed") from exc
+        try:
+            claims = _ClerkClaims.model_validate(payload)
+        except ValidationError as exc:
+            raise jwt.InvalidTokenError("JWT claims are malformed") from exc
         if claims.azp not in self._authorized_parties:
             raise jwt.InvalidTokenError("JWT authorized party is invalid")
         if claims.jti in self._revoked_token_ids:
@@ -191,9 +199,11 @@ async def authenticate_request(
 
 async def get_current_user(
     request: Request,
+    *,
+    mandatory: bool = False,
 ) -> dict[str, str | None | frozenset[Capability]] | None:
     """Return a verified request user; never derive identity from request input."""
-    if not settings.auth_enabled:
+    if not settings.auth_enabled and not mandatory:
         return None
     actor = await authenticate_request(request, _configured_verifier())
     return actor.as_request_user() if actor is not None else None

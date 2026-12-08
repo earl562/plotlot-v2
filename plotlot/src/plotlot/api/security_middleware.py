@@ -2,7 +2,7 @@ from collections.abc import Awaitable, Callable
 from http import HTTPMethod
 from typing import cast
 
-from fastapi import Request, status
+from fastapi import HTTPException, Request, status
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse, Response
 from plotlot.api.auth import get_current_user
 from plotlot.api.auth_types import Actor, Capability, IdentityRole
 from plotlot.api.route_policy import capability_for_route
+from plotlot.api.workspace_admission import admit_workspace
 from plotlot.config import settings
 from plotlot.security.context import reset_tenant, set_tenant
 from plotlot.security.membership import resolve_actor_membership
@@ -107,13 +108,18 @@ def _server_derived_fields(
 
 
 async def authorize_request(request: Request, call_next: CallNext) -> Response:
-    user = await get_current_user(request)
+    workspace_targeted = request.method == HTTPMethod.GET and request.url.path == "/api/v1/analyses"
+    user = (
+        await get_current_user(request, mandatory=True)
+        if workspace_targeted
+        else await get_current_user(request)
+    )
     request.state.user = user
     capability = capability_for_route(request.method, request.url.path)
     if capability is None:
         return await call_next(request)
     if user is None:
-        if settings.auth_enabled:
+        if settings.auth_enabled or workspace_targeted:
             return JSONResponse(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 content={"detail": "Authentication required"},
@@ -121,6 +127,18 @@ async def authorize_request(request: Request, call_next: CallNext) -> Response:
         return await call_next(request)
 
     actor = _actor_from_user(user)
+    if workspace_targeted:
+        try:
+            async with admit_workspace(request, actor, capability) as admission:
+                request.state.actor = admission.actor
+                request.state.user = admission.actor.as_request_user()
+                request.state.workspace_admission = admission
+                try:
+                    return await call_next(request)
+                finally:
+                    del request.state.workspace_admission
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     if actor.tenant_id is None:
         return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,

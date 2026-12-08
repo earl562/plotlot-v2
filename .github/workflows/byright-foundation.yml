@@ -6,7 +6,15 @@ on:
     paths:
       - 'byright/**'
       - 'plotlot/src/plotlot/protocol/**'
-      - 'plotlot/src/plotlot/api/main.py'
+      - 'plotlot/src/plotlot/api/**'
+      - 'plotlot/src/plotlot/config.py'
+      - 'plotlot/src/plotlot/security/**'
+      - 'plotlot/src/plotlot/storage/**'
+      - 'plotlot/alembic/**'
+      - 'plotlot/alembic.ini'
+      - 'plotlot/tests/conftest.py'
+      - 'plotlot/tests/security/**'
+      - 'plotlot/tests/storage/**'
       - 'plotlot/scripts/contracts/**'
       - 'plotlot/tests/contracts/**'
       - 'plotlot/pyproject.toml'
@@ -53,6 +61,11 @@ jobs:
         env:
           BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: pnpm verify
+      - name: Verify authenticated workspace admission on migrated PostgreSQL
+        working-directory: plotlot
+        run: |
+          docker pull "$(uv run --no-sync python -c 'import runpy; print(runpy.run_path("tests/security/owned_workspace_postgres.py")["IMAGE"])')"
+          uv run --no-sync pytest -qs tests/security/test_workspace_admission.py tests/security/test_clerk_auth.py tests/storage/test_migrations.py
       - name: Verify scoped immutable R5 results on disposable PostgreSQL
         run: |
           docker pull "$(node --input-type=module -e 'import { image } from "./packages/data/verification/owned-postgres.mjs"; process.stdout.write(image)')"

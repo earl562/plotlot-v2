@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from starlette.requests import Request
 
 from plotlot.api.auth import (
@@ -36,9 +36,9 @@ def _token(
     kid: str,
     *,
     now: datetime,
-    claims: dict[str, str | int] | None = None,
+    claims: Mapping[str, JsonValue] | None = None,
 ) -> str:
-    payload: dict[str, str | int] = {
+    payload: dict[str, JsonValue] = {
         "sub": "user_verified",
         "iss": ISSUER,
         "aud": AUDIENCE,
