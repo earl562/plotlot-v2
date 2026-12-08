@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
 import jwt
+import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
@@ -217,3 +218,68 @@ def test_role_capabilities_are_least_privilege() -> None:
         }
     )
     assert capabilities_for_role(IdentityRole.VIEWER) == frozenset({Capability.VIEW_ANALYSIS})
+
+
+def test_undersized_signing_key_cannot_authorize() -> None:
+    weak = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+    jwk = {**RSAAlgorithm.to_jwk(weak.public_key(), as_dict=True), "kid": "short"}
+    with pytest.warns(jwt.InsecureKeyLengthWarning):
+        token = _token(weak, "short", now=datetime.now(UTC))
+    with pytest.raises(jwt.InvalidTokenError, match="signing key"):
+        _verifier(lambda _: {"keys": [jwk]}).verify(token)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "no-ops",
+        "sign-only",
+        "malformed-ops",
+        "different-alg",
+        "private",
+        "bad-material",
+        "duplicate",
+        "bad-json",
+        "unavailable",
+    ],
+)
+def test_remote_key_set_controls_verified_identity(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise real response decoding as well as signature/operation selection, offline."""
+    key, public = _key_pair("remote")
+    row: dict[str, JsonValue] = {**public, "key_ops": ["verify"]}
+    if case == "no-ops":
+        del row["key_ops"]
+    row.update(
+        {
+            "sign-only": {"key_ops": ["sign"]},
+            "malformed-ops": {"key_ops": "verify"},
+            "different-alg": {"alg": "PS256"},
+            "private": {"d": "must-not-be-used"},
+            "bad-material": {"n": ""},
+        }.get(case, {})
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if case == "unavailable":
+            raise httpx.ConnectError("synthetic outage", request=request)
+        if case == "bad-json":
+            return httpx.Response(200, content=b"not json")
+        return httpx.Response(200, json={"keys": [row, row] if case == "duplicate" else [row]})
+
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda **kwargs: httpx.MockTransport(respond))
+    verifier = ClerkJWTVerifier(
+        jwks_url="https://offline.invalid/jwks",
+        issuer=ISSUER,
+        audience=AUDIENCE,
+        authorized_parties=frozenset({AUTHORIZED_PARTY}),
+        revoked_token_ids=frozenset(),
+    )
+    token = _token(key, "remote", now=datetime.now(UTC))
+    if case in {"valid", "no-ops"}:
+        assert verifier.verify(token).user_id == "user_verified"
+    else:
+        with pytest.raises(jwt.InvalidTokenError):
+            verifier.verify(token)
