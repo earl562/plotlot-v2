@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import lru_cache
+from hashlib import sha256
 from typing import TypedDict
 
 import httpx
@@ -169,6 +170,7 @@ class ClerkJWTVerifier:
             role=role,
             capabilities=capabilities_for_role(role),
             email=claims.email,
+            token_reference="token_" + sha256(claims.jti.encode()).hexdigest(),
         )
 
 

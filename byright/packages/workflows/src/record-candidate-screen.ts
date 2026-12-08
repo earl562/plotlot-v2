@@ -12,11 +12,10 @@ import {
 
 // Internal orchestration, not authentication or host-command idempotency. The caller supplies
 // separately authorized scope and allocates the engine run; the host run is a distinct binding.
-export async function recordCandidateScreen(
-  input: { readonly command: OpportunityCommandV1; readonly operation: ScreenAppend },
-  observations: DevelopmentOpportunityDependencies,
-  store: Pick<CandidateScreenStore, "append">,
-) {
+export function boundScreenOperation(input: {
+  readonly command: OpportunityCommandV1
+  readonly operation: ScreenAppend
+}) {
   const op = parseScreenAppend(input.operation)
   const command = input.command
   if (
@@ -29,7 +28,16 @@ export async function recordCandidateScreen(
     command.host.idempotency_key !== op.idempotencyKey
   )
     throw new CandidateStoreError("invalid-input")
-  const screen = await analyzeDevelopmentOpportunity(command, observations)
+  return op
+}
+
+export async function recordCandidateScreen(
+  input: { readonly command: OpportunityCommandV1; readonly operation: ScreenAppend },
+  observations: DevelopmentOpportunityDependencies,
+  store: Pick<CandidateScreenStore, "append">,
+) {
+  const op = boundScreenOperation(input)
+  const screen = await analyzeDevelopmentOpportunity(input.command, observations)
   if (screen.code === "command-invalid") throw new CandidateStoreError("invalid-input")
   return store.append(op, screen)
 }

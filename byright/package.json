@@ -11,6 +11,8 @@
     "build": "tsc -b packages/workflows && tsc -p packages/contracts/tsconfig.tests.json && tsc -p packages/workflows/tsconfig.tests.json",
     "test": "vitest run packages/domain/tests packages/contracts/tests packages/data/tests packages/workflows/tests",
     "verify:storage": "node scripts/verify-storage.mjs",
+    "verify:runner": "node scripts/verify-runner.mjs",
+    "verify:host-engine": "node scripts/verify-host-engine.mjs",
     "generate:plotlot-client": "node scripts/generate-plotlot-client.mjs",
     "verify": "node scripts/generate-plotlot-client.mjs --check && pnpm run build && pnpm test && node scripts/verify-ledger.mjs"
   },

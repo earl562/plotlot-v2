@@ -14,6 +14,7 @@ on:
       - 'plotlot/alembic.ini'
       - 'plotlot/tests/conftest.py'
       - 'plotlot/tests/security/**'
+      - 'plotlot/tests/unit/test_identity_runner.py'
       - 'plotlot/tests/storage/**'
       - 'plotlot/scripts/contracts/**'
       - 'plotlot/tests/contracts/**'
@@ -66,7 +67,11 @@ jobs:
         run: |
           docker pull "$(uv run --no-sync python -c 'import runpy; print(runpy.run_path("tests/security/owned_workspace_postgres.py")["IMAGE"])')"
           uv run --no-sync pytest -qs tests/security/test_workspace_admission.py tests/security/test_clerk_auth.py tests/storage/test_migrations.py
+          uv run --no-sync pytest -qs tests/security/test_identity*.py tests/unit/test_identity_runner.py
       - name: Verify scoped immutable R5 results on disposable PostgreSQL
         run: |
           docker pull "$(node --input-type=module -e 'import { image } from "./packages/data/verification/owned-postgres.mjs"; process.stdout.write(image)')"
           pnpm verify:storage
+          pnpm verify:runner
+      - name: Verify real host to engine execution and restart
+        run: pnpm verify:host-engine

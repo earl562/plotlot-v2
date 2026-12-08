@@ -45,4 +45,5 @@ def actor_with_persisted_role(
         role=role,
         capabilities=capabilities_for_role(role),
         email=actor.email,
+        token_reference=actor.token_reference,
     )

@@ -52,6 +52,14 @@ export function reconcileIdentity(
   address: string,
   rows: unknown,
 ): StageResolution<Parcel> {
+  // The parcel reader distinguishes an unavailable source from a conflicting or ambiguous
+  // county response. Only these finite negative observations may short-circuit identity.
+  const abstention = z
+    .strictObject({
+      code: z.enum(["identity-unavailable", "identity-conflict", "identity-ambiguous"]),
+    })
+    .safeParse(rows)
+  if (abstention.success) return { kind: "blocked", code: abstention.data.code }
   if (!Array.isArray(rows) || rows.length === 0)
     return { kind: "blocked", code: "identity-unavailable" }
   if (rows.length !== 1) return { kind: "blocked", code: "identity-ambiguous" }

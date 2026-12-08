@@ -17,12 +17,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from plotlot.api.identity_screen import router as identity_screen_router
 from plotlot.api.workspace_admission import WorkspaceAdmission, require_workspace_admission
 from plotlot.storage.db import get_session
 from plotlot.storage.models import Analysis, AnalysisRun, Project, Site, Workspace
 
 
 router = APIRouter(prefix="/api/v1", tags=["analysis_lifecycle"])
+router.include_router(identity_screen_router)
 
 
 class AnalysisCreateRequest(BaseModel):

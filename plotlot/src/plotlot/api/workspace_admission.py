@@ -21,6 +21,7 @@ class WorkspaceAdmission:
     workspace_id: str
     actor: Actor
     session: AsyncSession
+    clerk_organization_id: str
 
 
 def _forbidden() -> HTTPException:
@@ -60,7 +61,7 @@ async def admit_workspace(
             actor = actor_with_persisted_role(verified, workspace_id, role)
             if actor is None or capability not in actor.capabilities:
                 raise _forbidden()
-            yield WorkspaceAdmission(workspace_id, actor, session)
+            yield WorkspaceAdmission(workspace_id, actor, session, organization)
     finally:
         reset_tenant(tenant)
 
