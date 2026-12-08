@@ -9,7 +9,9 @@ Usage:
 
 import json
 import logging
+import math
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -56,26 +58,51 @@ def run_scorers(golden_data: list[dict]) -> dict:
     return metrics
 
 
+def _metric_number(value: object, *, fraction: bool) -> int | float:
+    """Read an MLflow number without accepting strings, booleans or invalid fractions."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("not numeric")
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        raise ValueError("outside the finite MLflow numeric range") from None
+    if not finite:
+        raise ValueError("not finite")
+    if fraction and not 0 <= value <= 1:
+        raise ValueError("outside [0, 1]")
+    # Use the original number for the gate; conversion can round an integer minimum down.
+    return value
+
+
 def check_thresholds(
-    metrics: dict,
+    metrics: Mapping[str, object],
     thresholds: dict[str, float] | None = None,
 ) -> bool:
-    """Check if all metrics meet minimum thresholds.
-
-    Returns:
-        True if all thresholds pass, False otherwise.
-    """
+    """Require every configured MLflow aggregate to be finite and meet its minimum."""
     thresholds = thresholds or DEFAULT_THRESHOLDS
     passed = True
 
-    for metric_name, min_value in thresholds.items():
-        actual = metrics.get(metric_name)
-        if actual is None:
-            logger.warning("Threshold check: metric %r not found in results", metric_name)
+    for metric_name, floor in thresholds.items():
+        fraction = metric_name in DEFAULT_THRESHOLDS
+        try:
+            min_value = _metric_number(floor, fraction=fraction)
+        except ValueError as exc:
+            logger.error("THRESHOLD FAILED: %s invalid minimum: %s", metric_name, exc)
+            passed = False
+            continue
+        if metric_name not in metrics:
+            logger.error("THRESHOLD FAILED: %s missing from results", metric_name)
+            passed = False
+            continue
+        try:
+            actual = _metric_number(metrics[metric_name], fraction=fraction)
+        except ValueError as exc:
+            logger.error("THRESHOLD FAILED: %s invalid score: %s", metric_name, exc)
+            passed = False
             continue
         if actual < min_value:
             logger.error(
-                "THRESHOLD FAILED: %s = %.4f (min: %.4f)",
+                "THRESHOLD FAILED: %s = %s (min: %s)",
                 metric_name,
                 actual,
                 min_value,
@@ -83,7 +110,7 @@ def check_thresholds(
             passed = False
         else:
             logger.info(
-                "Threshold passed: %s = %.4f (min: %.4f)",
+                "Threshold passed: %s = %s (min: %s)",
                 metric_name,
                 actual,
                 min_value,
