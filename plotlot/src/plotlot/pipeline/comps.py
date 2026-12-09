@@ -75,6 +75,7 @@ _BLDG_AREA_FIELDS = {
     "TOT_LVG_AR",
     "TOT_LVG_AREA",
     "HEATED_AREA",
+    "BUILDING_HEATED_AREA",
     "LIVING_AREA",
     "GLA",
     "BLDG_AREA",

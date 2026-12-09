@@ -19,3 +19,11 @@ are established. City referral is not evidence of automated reuse rights.
 Status: discovery only, not an independently approved source snapshot.
 No district, yield, comps, or price approved. Do not use this note as a
 runtime authority or the historical one-unit fixture as the underwriting oracle.
+
+Adapter replay: the county's [PaGISView layer](https://services.arcgis.com/8Pc9XBTAsYuxx9Ny/ArcGIS/rest/services/PaGISView_gdb/FeatureServer/0)
+rejects the former address field and does not publish LEGAL. Using
+TRUE_SITE_ADDR_NO_UNIT returned the Terrace folio and LOT_SIZE 7500 (sq ft);
+lot dimensions remain unknown. Separate same-folio probes accepted the subject,
+bulk lead and sales field lists. Those probes establish schema compatibility,
+not the arms-length status or comparability of any sale. Local HTTPS validation
+failed for the separate zoning spatial queries; no district was verified.

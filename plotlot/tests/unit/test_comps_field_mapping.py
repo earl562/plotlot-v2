@@ -17,6 +17,16 @@ from plotlot.pipeline.comps import _DATE_FIELDS, _PRICE_FIELDS, _find_field
 from plotlot.pipeline.comps_sources import get_sales_source
 
 
+def test_miami_dade_improved_sale_without_year_is_not_vacant_land():
+    from plotlot.pipeline.comps import _BLDG_AREA_FIELDS, _classify_improved
+
+    fields = list(get_sales_source("FL", "Miami-Dade").fields)
+    attrs = {"BUILDING_HEATED_AREA": 1935, "YEAR_BUILT": None}
+    improved, _ = _classify_improved(attrs, None, _find_field(fields, _BLDG_AREA_FIELDS),
+                                     "YEAR_BUILT", None)
+    assert improved
+
+
 def test_miami_dade_price_and_date_fields_resolve():
     src = get_sales_source("FL", "Miami-Dade")
     assert src is not None
