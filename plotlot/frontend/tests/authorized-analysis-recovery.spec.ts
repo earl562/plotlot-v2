@@ -16,7 +16,7 @@ test("fresh browser recovers the expected persisted receipt after host restart w
     if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/identity-screen"))
       posts++;
   });
-  await sign(context);
+  await sign(context, "tenant_a_viewer");
   await page.goto("/projects");
   await page.getByTestId("sidebar-nav-analyses").click();
   await page.getByLabel("Choose a workspace to see its linked analyses.").selectOption(workspace);
@@ -33,6 +33,7 @@ test("fresh browser recovers the expected persisted receipt after host restart w
   expect(receipt.pricing_status).toBe("unpriced");
   expect(receipt.release_status).toBe("blocked");
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start identity screen" })).toHaveCount(0);
   expect(posts).toBe(0);
   console.log(
     JSON.stringify({
