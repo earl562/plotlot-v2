@@ -10,6 +10,8 @@ on:
       - 'plotlot/src/plotlot/config.py'
       - 'plotlot/src/plotlot/observability/**'
       - 'plotlot/src/plotlot/harness/**'
+      - 'plotlot/src/plotlot/mcp/**'
+      - 'plotlot/src/plotlot/pipeline/comps*.py'
       - 'plotlot/src/plotlot/security/**'
       - 'plotlot/src/plotlot/storage/**'
       - 'plotlot/alembic/**'
@@ -20,6 +22,11 @@ on:
       - 'plotlot/tests/unit/test_observability.py'
       - 'plotlot/tests/unit/test_core_decision_tools.py'
       - 'plotlot/tests/unit/test_chat_analyze_property.py'
+      - 'plotlot/tests/unit/test_chat_decision_privacy.py'
+      - 'plotlot/tests/unit/test_screening_stream_disclosure.py'
+      - 'plotlot/tests/unit/test_mcp_api.py'
+      - 'plotlot/tests/unit/test_mcp_server.py'
+      - 'plotlot/tests/unit/test_comps_rentcast.py'
       - 'plotlot/tests/unit/test_ci_eval_gate.py'
       - 'plotlot/tests/unit/test_eval_flow.py'
       - 'plotlot/tests/unit/test_identity_frontend_contract.py'
@@ -108,10 +115,11 @@ jobs:
       - name: Verify structured trace formatting
         working-directory: plotlot
         run: uv run --no-sync pytest -q tests/unit/test_observability.py::TestJSONFormatter
-      - name: Verify analysis provider failures keep private details out of agent responses
+      - name: Verify analysis tool responses and chat disclosure boundaries
         working-directory: plotlot
         run: |
-          uv run --no-sync pytest -q tests/unit/test_core_decision_tools.py::test_provider_failure_does_not_disclose_private_detail_to_tool_caller tests/unit/test_chat_analyze_property.py::test_execute_handles_pipeline_exception
+          uv run --no-sync pytest -q tests/unit/test_core_decision_tools.py tests/unit/test_chat_analyze_property.py tests/unit/test_chat_decision_privacy.py tests/unit/test_screening_stream_disclosure.py tests/unit/test_mcp_api.py
+          uv run --no-sync pytest -q tests/unit/test_mcp_server.py tests/unit/test_comps_rentcast.py
       - name: Verify authenticated workspace admission on migrated PostgreSQL
         working-directory: plotlot
         run: |
