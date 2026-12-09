@@ -170,6 +170,17 @@ async def test_handle_analyze_property_serializes_grounded_decision_fields(monke
 
 
 @pytest.mark.asyncio
+async def test_provider_failure_does_not_disclose_private_detail_to_tool_caller(monkeypatch):
+    monkeypatch.setattr(
+        "plotlot.pipeline.analyze.analyze_property_deep",
+        AsyncMock(side_effect=RuntimeError("synthetic-provider-secret")),
+    )
+    result = await handle_analyze_property({"address": "123 Main St"}, _context())
+    assert result["status"] == "error"
+    assert "synthetic-provider-secret" not in str(result)
+
+
+@pytest.mark.asyncio
 async def test_handle_analyze_property_requires_address():
     result = await handle_analyze_property({"address": " "}, _context())
 

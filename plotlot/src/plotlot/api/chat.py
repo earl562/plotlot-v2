@@ -2709,9 +2709,9 @@ async def _execute_analyze_property(address: str, session_id: str = "") -> str:
 
     try:
         report = await analyze_property_deep(address)
-    except Exception as e:  # noqa: BLE001 — surface a structured error, never 500 the chat
-        logger.warning("analyze_property failed for %s: %s", address[:60], e)
-        return json.dumps({"status": "error", "message": f"Analysis failed: {str(e)[:200]}"})
+    except Exception:
+        logger.warning("Property analysis provider failed")
+        return json.dumps({"status": "error", "message": "Property analysis is temporarily unavailable."})
 
     if report is None:
         return json.dumps(

@@ -239,11 +239,8 @@ async def handle_analyze_property(args: dict[str, Any], context: ToolContext) ->
 
     try:
         report = await analyze_property_deep(address)
-    except Exception as exc:
-        return {
-            "status": "error",
-            "message": f"Analysis failed: {type(exc).__name__}: {exc}"[:300],
-        }
+    except Exception:
+        return {"status": "error", "message": "Property analysis is temporarily unavailable."}
 
     if report is None:
         return {"status": "not_found", "message": f"Could not analyze: {address}"}

@@ -748,13 +748,16 @@ async def test_execute_formats_grounded_report_and_sets_context(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_execute_handles_pipeline_exception(monkeypatch):
+async def test_execute_handles_pipeline_exception(monkeypatch, caplog):
     async def _boom(_address):
         raise RuntimeError("pipeline exploded")
 
     monkeypatch.setattr("plotlot.pipeline.analyze.analyze_property_deep", _boom)
     out = json.loads(await _execute_analyze_property("123 Main St"))
     assert out["status"] == "error"
+    for private_value in ("pipeline exploded", "123 Main St"):
+        assert private_value not in str(out)
+        assert private_value not in caplog.text
 
 
 def test_tool_is_registered_and_core():
