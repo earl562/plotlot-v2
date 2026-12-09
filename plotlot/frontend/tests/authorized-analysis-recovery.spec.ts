@@ -33,6 +33,12 @@ test("fresh browser recovers the expected persisted receipt after host restart w
   expect(receipt.pricing_status).toBe("unpriced");
   expect(receipt.release_status).toBe("blocked");
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
+  const packet = page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/packet-status"));
+  await page.getByRole("button", { name: "Check comp review" }).click();
+  expect(await (await packet).json()).toEqual({
+    stage: "packet-approved", revision: 3, release_status: "blocked",
+  });
+  await expect(page.getByText("Comp packet approved. No acquisition price has been released.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start identity screen" })).toHaveCount(0);
   expect(posts).toBe(0);
   console.log(

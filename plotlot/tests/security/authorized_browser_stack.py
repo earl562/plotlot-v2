@@ -8,6 +8,9 @@ validated receipt fields and bounded phase diagnostics, never upstream logs.
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 import os
+import json
+from hashlib import sha256
+import psycopg2
 import re
 from pathlib import Path
 import socket
@@ -19,6 +22,8 @@ import time
 import httpx
 from tests.security.authorized_browser_fixture import (
     ANALYSIS,
+    WORKSPACE,
+    ORG,
     BrowserReceipt,
     StartedReceipt,
     assert_durable,
@@ -201,6 +206,39 @@ def verify(db: OwnedDatabase, engine: str, private: Path) -> None:
                 ready(first, host_origin + "/api/v1/me/workspace-options", 401)
                 saved = browser(ui_env)
                 assert_durable(db, engine, saved)
+                from tests.security.test_deal_decision_revisions import _store_authority
+                from uuid import uuid4
+
+                packet, _ = _store_authority(db, ANALYSIS, saved.run_id, saved.payload_sha256,
+                                             workspace=WORKSPACE, organization=ORG)
+                tokens = json.loads((private / "tokens.json").read_text())
+                with httpx.Client(base_url=host_origin, trust_env=False, timeout=45) as client:
+                    path = f"/api/v1/analyses/{ANALYSIS}/deal-decisions"
+                    params = {"workspace_id": WORKSPACE}
+                    action = {"expected_revision": 1, "expected_parent_sha256": saved.payload_sha256,
+                              "packet_sha256": packet, "idempotency_key": str(uuid4())}
+                    recorded = client.post(path, params=params, json=action, headers={
+                        "Authorization": "Bearer " + tokens["tenant_a_analyst"]})
+                    assert recorded.status_code == 200 and recorded.json()["stage"] == "packet-recorded"
+                    approval = {**action, "expected_revision": 2, "idempotency_key": str(uuid4()),
+                                "expected_parent_sha256": recorded.json()["revision_sha256"]}
+                    denied = client.post(path + "/approval", params=params, json=approval, headers={
+                        "Authorization": "Bearer " + tokens["tenant_a_reviewer"]})
+                    assert denied.status_code == 403, "Membership alone must not authorize approval"
+                    with closing(psycopg2.connect(db.admin_url)) as conn, conn, conn.cursor() as cur:
+                        cur.execute("""INSERT INTO plotlot.deal_qualifications
+                            (workspace_id,analysis_id,tenant_id,engine_run_id,root_sha,qualification_id,
+                             user_id,clerk_org,credential_ref,purpose,valid_from,valid_until)
+                            VALUES (%s,%s,%s,%s,%s,%s,'tenant-a-reviewer',%s,'test-only',
+                            'exhaustive-comp-review',now(),now()+interval '1 hour')""",
+                            (WORKSPACE, ANALYSIS, "tenant_" + sha256(ORG.encode()).hexdigest(),
+                             saved.run_id.removeprefix("engrun_"), saved.payload_sha256, str(uuid4()), ORG))
+                    response = client.post(path + "/approval", params=params, json=approval, headers={
+                        "Authorization": "Bearer " + tokens["tenant_a_reviewer"]})
+                    assert response.status_code == 200
+                    approved = response.json()
+                    assert approved["stage"] == "packet-approved" and approved["revision"] == 3
+                    assert approved["parent_sha256"] == recorded.json()["revision_sha256"]
                 print(
                     "First browser and restricted stores agree:",
                     saved.model_dump_json(),
@@ -209,6 +247,10 @@ def verify(db: OwnedDatabase, engine: str, private: Path) -> None:
             with process(cmd, ROOT, host_env, fds=(host.fileno(),)) as fresh:
                 assert fresh.pid != first.pid
                 ready(fresh, host_origin + "/api/v1/me/workspace-options", 401)
+                with httpx.Client(base_url=host_origin, trust_env=False, timeout=15) as client:
+                    result = client.get(path, params=params, headers={
+                        "Authorization": "Bearer " + tokens["tenant_a_viewer"]})
+                    assert result.status_code == 200 and result.json() == approved
                 recovered = browser(ui_env, saved.payload_sha256)
                 assert recovered.run_id == saved.run_id, "Run identity changed after host restart"
                 assert_durable(db, engine, recovered)

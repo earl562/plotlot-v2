@@ -12,3 +12,11 @@ The disposable host and engine resources passed cleanup.
 Reproduce from `byright/` with `node scripts/verify-authorized-journey.mjs`.
 This is a local synthetic unpriced, release-blocked case, not a published price,
 a hosted result, or evidence of approved-packet recovery.
+
+In the subsequent local run `engrun_70a7543a-bbca-4a64-8bce-3cf83c8c1821`,
+the analyst recorded the synthetic packet at revision 2. A separate reviewer's
+approval was denied before qualification and accepted afterward. After restart,
+the viewer's host read matched the entire approval receipt; the existing page
+received revision 3, displayed approval with release blocked, and submitted no
+new identity screen. Cleanup passed. This exercises review and recovery, not
+independent verification of actual sales or an investor-facing price.
