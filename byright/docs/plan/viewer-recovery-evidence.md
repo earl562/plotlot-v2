@@ -31,3 +31,12 @@ restricted-store verification are still required. Local run
 `engrun_93599534-dcfc-41bf-bbc5-5ca1d53f157b` passed the same scenario,
 including restart, zero viewer starts and cleanup. A local pass does not close
 the hosted failure.
+
+The [next hosted trace](https://github.com/earl562/plotlot-v2/actions/runs/48207568979/job/147975235553)
+identified a failed request after headers while the test attempted to read the
+body. The page cancels obsolete reads when its access scope changes. The check
+now observes completed transfers made by the page itself, without issuing a
+replacement request or retrying the start. It still compares full receipts,
+the visible fingerprint, persisted records and one write across the journey.
+Local candidate run `engrun_2af10365-fa68-460d-bafb-6e8a978c06f0` recovered
+the same revision after host restart with zero viewer writes; cleanup passed.

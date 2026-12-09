@@ -1,5 +1,6 @@
 import { expect, test, type Response } from "@playwright/test";
 import { sign } from "./authorized-local-session";
+import { completedPageResponse } from "./authorized-page-response";
 import { parseReceipt } from "../src/lib/identity-screen-contract";
 
 // Emit only closed phase labels. Driver errors and upstream payloads are private.
@@ -31,6 +32,7 @@ test("signed browser starts one actual host identity revision and reads the same
 }) => {
   const workspace = "10000000-0000-4000-8000-000000000001";
   const analysis = "40000000-0000-4000-8000-000000000004";
+  const screenPath = `/api/analyses/${analysis}/identity-screen`;
   let posts = 0;
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/identity-screen"))
@@ -45,11 +47,7 @@ test("signed browser starts one actual host identity revision and reads the same
   const start = page.getByRole("button", { name: "Start identity screen" });
   await expect(start).toBeVisible();
   expect(posts).toBe(0);
-  const write = page.waitForResponse(
-    (r) =>
-      r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/identity-screen"),
-    { timeout: 52_000 },
-  );
+  const write = completedPageResponse(page, "POST", screenPath, 52_000);
   await start.click();
   console.log("journey-phase:write");
   const saved = await write;
@@ -59,9 +57,7 @@ test("signed browser starts one actual host identity revision and reads the same
   expect(receipt.pricing_status).toBe("unpriced");
   expect(receipt.release_status).toBe("blocked");
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
-  const read = page.waitForResponse(
-    (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
-  );
+  const read = completedPageResponse(page, "GET", screenPath);
   await page.reload();
   console.log("journey-phase:reload");
   const recovered = await read;
@@ -82,10 +78,8 @@ test("signed browser starts one actual host identity revision and reads the same
   await sign(context, "tenant_a_viewer");
   console.log("journey-phase:viewer");
   const [viewerResult] = await Promise.all([
-    page.waitForResponse(
-      (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
-    ),
-    page.waitForResponse((r) => new URL(r.url()).pathname === "/api/analyses").then(async (r) => {
+    completedPageResponse(page, "GET", screenPath),
+    completedPageResponse(page, "GET", "/api/analyses").then(async (r) => {
       expect(r.status()).toBe(200);
       expect((await r.json()).can_start_identity).toBe(false);
       console.log("journey-phase:viewer-permissions-confirmed");

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { parseReceipt } from "../src/lib/identity-screen-contract";
 import { sign } from "./authorized-local-session";
+import { completedPageResponse } from "./authorized-page-response";
 
 // Invoked in a second process after the actual disposable host has restarted.
 test("fresh browser recovers the expected persisted receipt after host restart without any start", async ({
@@ -20,9 +21,7 @@ test("fresh browser recovers the expected persisted receipt after host restart w
   await page.goto("/projects");
   await page.getByTestId("sidebar-nav-analyses").click();
   await page.getByLabel("Choose a workspace to see its linked analyses.").selectOption(workspace);
-  const read = page.waitForResponse(
-    (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
-  );
+  const read = completedPageResponse(page, "GET", `/api/analyses/${analysis}/identity-screen`);
   await page.getByRole("link", { name: "Cypress test parcel" }).click();
   const r = await read;
   const receipt = parseReceipt(await r.json(), analysis, r.status());
@@ -33,7 +32,7 @@ test("fresh browser recovers the expected persisted receipt after host restart w
   expect(receipt.pricing_status).toBe("unpriced");
   expect(receipt.release_status).toBe("blocked");
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
-  const packet = page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/packet-status"));
+  const packet = completedPageResponse(page, "GET", `/api/analyses/${analysis}/packet-status`);
   await page.getByRole("button", { name: "Check comp review" }).click();
   expect(await (await packet).json()).toEqual({
     stage: "packet-approved", revision: 3, release_status: "blocked",
