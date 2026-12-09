@@ -656,20 +656,7 @@ CHAT_TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "analyze_property",
-            "description": (
-                "THE authoritative deal-analysis engine. Runs the full deterministic "
-                "PlotLot pipeline for ONE address and returns GROUNDED, source-verified "
-                "numbers: max buildable units by-right (with verification status), "
-                "estimated land value + range, residual max land price ('what you can "
-                "pay'), after-development value per unit (the exit), per-unit impact/dev "
-                "fees, entitlement path + timeline (by-right vs CUP vs rezone), FEMA "
-                "flood zone / coastal / wetlands risk, and California ADU/SB9/Density-"
-                "Bonus upside. "
-                "You MUST call this before stating ANY number about units, density, land "
-                "value, comps, pro forma, fees, risk, or entitlement. NEVER compute these "
-                "yourself or quote them from memory — only repeat what this tool returns. "
-                "Pass the full street address; it self-geocodes and looks up the parcel."
-            ),
+            "description": get_tool_contract("analyze_property").description,
             "parameters": {
                 "type": "object",
                 "properties": {

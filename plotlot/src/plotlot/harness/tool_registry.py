@@ -79,9 +79,9 @@ _TOOL_CONTRACTS: dict[str, ToolContract] = {
     "analyze_property": ToolContract(
         name="analyze_property",
         description=(
-            "Full deterministic deal analysis for one address — verified buildable "
-            "units, comps, residual offer, impact fees, site/coastal risk, entitlement "
-            "path, and CA density upside. The grounded engine the agent must cite."
+            "Screen one address for development potential. Treat returned units, "
+            "comps and residual estimates as preliminary unless independently verified. "
+            "This tool does not approve evidence or authorize release of an acquisition price."
         ),
         risk_class=ToolRiskClass.READ_ONLY,
         input_schema={
