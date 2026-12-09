@@ -1,14 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { privateRuntime } from "./task8-private-runtime.mjs";
 
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 
 const LOOPBACK_HOST = "127.0.0.1";
-const JWKS_PORT = 58765;
+const JWKS_PORT = parsePort(Number(process.env.PLOTLOT_TASK8_JWKS_PORT ?? 58765));
 const DEFAULT_FRONTEND_PORT = 3003;
 const AUDIENCE = "plotlot-local";
 const AUTHORIZED_PARTY = "http://127.0.0.1:3000";
@@ -51,10 +53,8 @@ function close(server) {
   return new Promise((resolveClose) => server.close(resolveClose));
 }
 
+let runtime;
 async function createFixture() {
-  await rm(RUNTIME_DIRECTORY, { force: true, recursive: true });
-  await mkdir(RUNTIME_DIRECTORY, { mode: 0o700, recursive: true });
-
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const kid = `plotlot-task8-${randomUUID()}`;
   const jwk = await exportJWK(publicKey);
@@ -78,13 +78,18 @@ async function createFixture() {
       .sign(privateKey);
   }
 
-  await writeFile(join(RUNTIME_DIRECTORY, "tokens.json"), `${JSON.stringify(tokens)}\n`, "utf8");
-  await chmod(join(RUNTIME_DIRECTORY, "tokens.json"), 0o600);
+  await runtime.writeTokens(tokens);
   return { keys: [{ ...jwk, alg: "RS256", kid, use: "sig" }] };
 }
 
 async function main() {
   parsePort(FRONTEND_PORT);
+  const privateFile = process.env.PLOTLOT_TASK8_TOKEN_FILE;
+  if (!privateFile) await mkdir(RUNTIME_DIRECTORY, { mode: 0o700, recursive: true });
+  runtime = await privateRuntime(
+    privateFile ?? join(RUNTIME_DIRECTORY, "tokens.json"),
+    Boolean(privateFile),
+  );
   const jwks = await createFixture();
   const jwksPayload = JSON.stringify(jwks);
   const jwksServer = createServer((request, response) => {
@@ -99,9 +104,17 @@ async function main() {
   await listen(jwksServer, JWKS_PORT);
 
   const frontend = spawn(
-    "npm",
-    ["run", "dev", "--", "--hostname", LOOPBACK_HOST, "--port", String(FRONTEND_PORT)],
+    process.execPath,
+    [
+      resolve("node_modules/next/dist/bin/next"),
+      "dev",
+      "--hostname",
+      LOOPBACK_HOST,
+      "--port",
+      String(FRONTEND_PORT),
+    ],
     {
+      cwd: runtime.app,
       env: {
         ...process.env,
         NEXT_PUBLIC_API_URL: `${FRONTEND_URL}/api/local-auth/backend`,
@@ -123,9 +136,13 @@ async function main() {
   const shutdown = async (exitCode) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    frontend.kill("SIGTERM");
+    if (frontend.exitCode === null && frontend.signalCode === null) {
+      const ended = once(frontend, "exit");
+      frontend.kill("SIGTERM");
+      await ended;
+    }
     await close(jwksServer);
-    await rm(RUNTIME_DIRECTORY, { force: true, recursive: true });
+    await runtime.clean();
     process.exit(exitCode);
   };
   frontend.once("exit", (code) => void shutdown(code ?? 1));
@@ -134,7 +151,7 @@ async function main() {
 }
 
 main().catch(async (error) => {
-  await rm(RUNTIME_DIRECTORY, { force: true, recursive: true });
+  await runtime?.clean();
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

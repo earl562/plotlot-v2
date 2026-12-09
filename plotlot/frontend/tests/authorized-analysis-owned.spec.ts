@@ -1,0 +1,76 @@
+import { expect, test } from "@playwright/test";
+import { sign } from "./authorized-local-session";
+import { parseReceipt } from "../src/lib/identity-screen-contract";
+// Only invoked by the explicit real-stack project. This test has no fake host or browser route interceptions.
+test("signed browser starts one actual host identity revision and reads the same receipt after reload", async ({
+  context,
+  page,
+}) => {
+  const workspace = "10000000-0000-4000-8000-000000000001";
+  const analysis = "40000000-0000-4000-8000-000000000004";
+  let posts = 0;
+  page.on("request", (req) => {
+    if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/identity-screen"))
+      posts++;
+  });
+  await sign(context);
+  await page.goto("/projects");
+  await page.getByTestId("sidebar-nav-analyses").click();
+  await page.getByLabel("Choose a workspace to see its linked analyses.").selectOption(workspace);
+  await page.getByRole("link", { name: "Cypress test parcel" }).click();
+  const start = page.getByRole("button", { name: "Start identity screen" });
+  await expect(start).toBeVisible();
+  expect(posts).toBe(0);
+  const write = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/identity-screen"),
+    { timeout: 52_000 },
+  );
+  await start.click();
+  const saved = await write;
+  expect(saved.status()).toBe(200);
+  const receipt = parseReceipt(await saved.json(), analysis, 200);
+  if (receipt?.state !== "recorded") throw Error("No valid recorded receipt");
+  expect(receipt.code).toBe("identity-unavailable");
+  expect(receipt.pricing_status).toBe("unpriced");
+  expect(receipt.release_status).toBe("blocked");
+  await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
+  const read = page.waitForResponse(
+    (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
+  );
+  await page.reload();
+  const recovered = await read;
+  expect(recovered.status()).toBe(200);
+  expect(parseReceipt(await recovered.json(), analysis, 200)).toEqual(receipt);
+  await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
+  await expect(page.getByText("Unpriced · Release blocked")).toBeVisible();
+  expect(posts).toBe(1);
+  await sign(context, "tenant_a_viewer");
+  const viewerRead = page.waitForResponse(
+    (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const viewerResult = await viewerRead;
+  expect(parseReceipt(await viewerResult.json(), analysis, viewerResult.status())).toEqual(receipt);
+  await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start identity screen" })).toHaveCount(0);
+  await sign(context, "tenant_b_analyst");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("You don’t have access to this workspace.")).toBeVisible();
+  await expect(page.getByText(receipt.payload_sha256)).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to analyses" }).click();
+  await expect(page.getByText(/No host workspaces are assigned/)).toBeVisible();
+  expect(posts).toBe(1);
+  console.log(
+    JSON.stringify({
+      analysis_id: analysis,
+      run_id: receipt.run_id,
+      revision: receipt.revision,
+      payload_sha256: receipt.payload_sha256,
+      pricing_status: receipt.pricing_status,
+      release_status: receipt.release_status,
+      browser_posts: posts,
+      recovered_same_receipt: true,
+    }),
+  );
+});
