@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "7.2.4",
+    "@clerk/shared": "4.25.8",
     "@fal-ai/client": "^1.9.4",
     "@fal-ai/server-proxy": "^1.2.1",
     "@vis.gl/react-google-maps": "^1.7.1",
