@@ -121,14 +121,14 @@ async def run_full_analysis(address: str) -> dict:
         address: Full US property address (e.g. "1233 Hueneme St, San Diego CA 92110").
 
     Returns:
-        Zoning report with district, numeric parameters, max units, comparable
-        sales, and pro forma land value.  Returns {"error": ...} on failure.
+        Zoning observations and preliminary density results. This tool cannot
+        release an acquisition price. Returns {"error": ...} on failure.
     """
     try:
         report = await lookup_address(address)
-    except Exception as exc:
-        logger.error("run_full_analysis failed address=%s error=%s", address, exc)
-        return {"error": str(exc), "address": address}
+    except Exception:
+        logger.warning("Standalone analysis lookup failed")
+        return {"error": "Analysis lookup unavailable", "address": address}
 
     if report is None:
         return {
@@ -140,7 +140,6 @@ async def run_full_analysis(address: str) -> dict:
 
     np = raw.get("numeric_params") or {}
     da = raw.get("density_analysis") or {}
-    pf = raw.get("pro_forma") or {}
 
     # ── Data status (anti-hallucination contract) ────────────────────────────
     # Tell the agent EXACTLY what was retrieved vs. what is missing, so it never
@@ -205,8 +204,8 @@ async def run_full_analysis(address: str) -> dict:
         "min_lot_area_sqft": np.get("min_lot_area_per_unit_sqft"),
         "max_units": max_units,
         "governing_constraint": da.get("governing_constraint"),
-        "max_land_price": pf.get("max_land_price"),
-        "cost_per_door": pf.get("cost_per_door"),
+        "pricing_status": "unpriced",
+        "release_status": "blocked",
         "data_status": {
             "coverage": coverage,
             "zoning_district_found": zoning_found,
@@ -215,7 +214,6 @@ async def run_full_analysis(address: str) -> dict:
             "max_units_computed": bool(max_units),
         },
         "presentation_guidance": guidance,
-        "full_report": raw,
     }
 
 
@@ -346,7 +344,7 @@ async def get_comparable_sales(
     """Find comparable land sales near a location.
 
     Resolves a sales dataset for the county (curated source → ArcGIS Hub) and
-    computes price-per-acre, ADV per unit, and estimated land value.
+    returns candidate sale records, not approved comps or a subject valuation.
 
     Args:
         lat:          Latitude of the subject property.
@@ -357,7 +355,7 @@ async def get_comparable_sales(
         radius_miles: Search radius in miles (default 3.0).
 
     Returns:
-        List of comparable sales with prices, dates, and per-acre/per-unit metrics.
+        Candidate historical sales with recorded prices and dates.
         Returns empty comparables list when no sales data is available.
     """
     if not county or not county.strip():
@@ -373,7 +371,7 @@ async def get_comparable_sales(
     prop.lng = lng
 
     try:
-        result = await find_comparables(prop, state=state)
+        result = await find_comparables(prop, state=state, radius_miles=radius_miles)
     except Exception as exc:
         logger.error("get_comparable_sales failed lat=%s lng=%s error=%s", lat, lng, exc)
         return {
@@ -385,25 +383,21 @@ async def get_comparable_sales(
         }
 
     comp_data = asdict(result)
+    fields = ("address", "sale_price", "sale_date", "lot_size_sqft", "zoning_code", "distance_miles")
+
+    def candidates(lane: str) -> list[dict]:
+        return [{key: row[key] for key in fields if key in row} for row in comp_data.get(lane, [])]
+
     return {
         "lat": lat,
         "lng": lng,
         "county": county.strip(),
         "state": state,
         "comparable_count": len(result.comparables),
-        "median_price_per_acre": comp_data.get("median_price_per_acre"),
-        "price_per_acre_low": comp_data.get("price_per_acre_low"),
-        "price_per_acre_high": comp_data.get("price_per_acre_high"),
-        "estimated_land_value": comp_data.get("estimated_land_value"),
-        "estimated_land_value_low": comp_data.get("estimated_land_value_low"),
-        "estimated_land_value_high": comp_data.get("estimated_land_value_high"),
-        "adv_per_unit": comp_data.get("adv_per_unit"),
-        "adv_per_unit_low": comp_data.get("adv_per_unit_low"),
-        "adv_per_unit_high": comp_data.get("adv_per_unit_high"),
-        "adv_source": comp_data.get("adv_source"),
-        "confidence": comp_data.get("confidence"),
-        "comparables": comp_data.get("comparables", []),
-        "unit_comparables": comp_data.get("unit_comparables", []),
+        "review_status": "unreviewed-candidates",
+        "pricing_status": "unpriced",
+        "comparables": candidates("comparables"),
+        "unit_comparables": candidates("unit_comparables"),
     }
 
 
