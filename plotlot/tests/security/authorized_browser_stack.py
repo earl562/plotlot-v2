@@ -8,6 +8,7 @@ validated receipt fields and bounded phase diagnostics, never upstream logs.
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -98,7 +99,13 @@ def browser(env: dict[str, str], expected: str | None = None) -> BrowserReceipt:
         output, _ = child.communicate(timeout=105)
         if child.returncode != 0:
             journey = "Read-only browser recovery" if expected else "Initial browser journey"
-            raise RuntimeError(f"{journey} failed; last reported phase: {browser_phase(output)}")
+            # Extract only the numeric source location, never assertion text or payloads.
+            spec = "recovery" if expected else "owned"
+            match = re.search(rf"authorized-analysis-{spec}\.spec\.ts:(\d{{1,4}}):\d+", output)
+            line = match.group(1) if match else "unknown"
+            raise RuntimeError(
+                f"{journey} failed; last reported phase: {browser_phase(output)}; spec line: {line}"
+            )
     rows = [
         line.strip()
         for line in output.splitlines()
