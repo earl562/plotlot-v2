@@ -78,11 +78,11 @@ MDC_UNINCORPORATED_ZONING_URL = (
     "https://gisweb.miamidade.gov/arcgis/rest/services/LandManagement/MD_Zoning/MapServer/1/query"
 )
 MDC_PROPERTY_FIELDS = (
-    "FOLIO,TRUE_SITE_ADDR,TRUE_SITE_CITY,TRUE_OWNER1,"
+    "FOLIO,TRUE_SITE_ADDR_NO_UNIT,TRUE_SITE_UNIT,TRUE_SITE_CITY,TRUE_OWNER1,"
     "DOR_CODE_CUR,DOR_DESC,BEDROOM_COUNT,BATHROOM_COUNT,"
     "HALF_BATHROOM_COUNT,FLOOR_COUNT,UNIT_COUNT,"
     "BUILDING_ACTUAL_AREA,BUILDING_HEATED_AREA,LOT_SIZE,"
-    "YEAR_BUILT,ASSESSED_VAL_CUR,PRICE_1,DOS_1,LEGAL"
+    "YEAR_BUILT,ASSESSED_VAL_CUR,PRICE_1,DOS_1"
 )
 
 # ---------------------------------------------------------------------------
@@ -232,9 +232,11 @@ def _select_best_address_feature(features: list[dict], target_street: str) -> di
     normalized address match over a nearby same-number parcel.
     """
     matches = [feature for feature in features if target_street and
-               _normalize_address(str(feature.get("attributes", {}).get("TRUE_SITE_ADDR") or ""))
+               _normalize_address(str(feature.get("attributes", {}).get("TRUE_SITE_ADDR_NO_UNIT") or ""))
                == target_street]
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) != 1 or str(matches[0]["attributes"].get("TRUE_SITE_UNIT") or "").strip():
+        return None
+    return matches[0]
 
 
 async def _query_arcgis(
@@ -243,6 +245,7 @@ async def _query_arcgis(
     out_fields: str = "*",
     extra_params: dict | None = None,
     limit: int | None = 5,
+    require_complete: bool = False,
 ) -> list[dict]:
     """Execute an ArcGIS REST query and return features."""
     with start_span(name="arcgis_query", span_type="TOOL") as span:
@@ -267,6 +270,12 @@ async def _query_arcgis(
             data = resp.json()
 
         features = data.get("features", [])
+        if require_complete and (
+            "error" in data or not isinstance(data.get("features"), list)
+            or data.get("exceededTransferLimit", False) is not False
+            or (limit is not None and len(features) >= limit)
+        ):
+            raise ValueError("Incomplete ArcGIS parcel candidate set")
         if not features:
             logger.debug("ArcGIS query returned 0 features: %s", where)
         span.set_outputs({"feature_count": len(features)})
@@ -341,7 +350,8 @@ async def _lookup_miami_dade(
 
         features = await _query_arcgis(
             MDC_PROPERTY_URL,
-            where=f"TRUE_SITE_ADDR LIKE '%{_escape_where(street)}%'",
+            where=f"TRUE_SITE_ADDR_NO_UNIT LIKE '%{_escape_where(street)}%'",
+            require_complete=True,
             out_fields=MDC_PROPERTY_FIELDS,
             extra_params={"outSR": "4326"},
         )
@@ -352,7 +362,8 @@ async def _lookup_miami_dade(
                 short = " ".join(tokens[:2])
                 features = await _query_arcgis(
                     MDC_PROPERTY_URL,
-                    where=f"TRUE_SITE_ADDR LIKE '%{_escape_where(short)}%'",
+                    where=f"TRUE_SITE_ADDR_NO_UNIT LIKE '%{_escape_where(short)}%'",
+                    require_complete=True,
                     out_fields=MDC_PROPERTY_FIELDS,
                     extra_params={"outSR": "4326"},
                 )
@@ -388,7 +399,6 @@ async def _lookup_miami_dade(
                     feat_lng,
                 )
 
-        legal = attrs.get("LEGAL") or ""
         folio = str(attrs.get("FOLIO") or "")
 
         # Extract parcel boundary polygon (WGS84 via outSR=4326)
@@ -397,7 +407,7 @@ async def _lookup_miami_dade(
         span.set_outputs({"folio": folio, "zoning_code": zoning_code})
         return PropertyRecord(
             folio=folio,
-            address=str(attrs.get("TRUE_SITE_ADDR") or ""),
+            address=str(attrs.get("TRUE_SITE_ADDR_NO_UNIT") or ""),
             municipality=str(attrs.get("TRUE_SITE_CITY") or ""),
             county="Miami-Dade",
             owner=str(attrs.get("TRUE_OWNER1") or ""),
@@ -406,7 +416,6 @@ async def _lookup_miami_dade(
             land_use_code=str(attrs.get("DOR_CODE_CUR") or ""),
             land_use_description=str(attrs.get("DOR_DESC") or ""),
             lot_size_sqft=float(attrs.get("LOT_SIZE") or 0),
-            lot_dimensions=_parse_lot_dimensions(legal),
             bedrooms=int(attrs.get("BEDROOM_COUNT") or 0),
             bathrooms=float(attrs.get("BATHROOM_COUNT") or 0),
             half_baths=int(attrs.get("HALF_BATHROOM_COUNT") or 0),

@@ -17,6 +17,19 @@ from plotlot.retrieval.property import (
 
 
 class TestNormalizeAddress:
+    @pytest.mark.asyncio
+    async def test_truncated_miami_parcel_response_cannot_establish_unique_match(self):
+        import httpx
+
+        url = "https://example.invalid/query"
+        response = httpx.Response(200, request=httpx.Request("GET", url), json={
+            "features": [{"attributes": {"TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER"}}],
+            "exceededTransferLimit": True,
+        })
+        with patch("httpx.AsyncClient.get", new_callable=AsyncMock, return_value=response) as get:
+            assert await lookup_property("171 NE 209 TER", "Miami-Dade", state="FL") is None
+        assert get.await_count == 1
+
     def test_basic(self):
         assert _normalize_address("171 NE 209th Ter") == "171 NE 209 TER"
 
@@ -88,12 +101,34 @@ class TestSafeFloat:
 
 class TestLookupProperty:
     @pytest.mark.asyncio
+    async def test_miami_dade_live_schema_resolves_terrace_not_a_unit(self):
+        import httpx
+
+        async def county_get(url, *, params):
+            fields = params["outFields"].split(",")
+            if ("TRUE_SITE_ADDR_NO_UNIT" not in params["where"] or
+                    {"LEGAL", "TRUE_SITE_ADDR"}.intersection(fields)):
+                payload = {"error": {"code": 400, "message": "Invalid field"}}
+            else:
+                payload = {"features": [{"attributes": {
+                    "FOLIO": "3411360033330", "TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER",
+                    "TRUE_SITE_UNIT": None, "TRUE_SITE_CITY": "MIAMI GARDENS", "LOT_SIZE": 7500,
+                }}]}
+            return httpx.Response(200, request=httpx.Request("GET", url), json=payload)
+
+        with patch("httpx.AsyncClient.get", side_effect=county_get):
+            record = await lookup_property("171 NE 209th Ter, Miami, FL", "Miami-Dade")
+        assert record and (record.folio, record.address, record.lot_size_sqft) == (
+            "3411360033330", "171 NE 209 TER", 7500)
+        assert not record.lot_dimensions
+
+    @pytest.mark.asyncio
     async def test_miami_dade_success(self):
         mock_features = [
             {
                 "attributes": {
                     "FOLIO": "34-1136-003-3330",
-                    "TRUE_SITE_ADDR": "171 NE 209 TER",
+                    "TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER",
                     "TRUE_SITE_CITY": "MIAMI GARDENS",
                     "TRUE_OWNER1": "ROBERT L HARRIS",
                     "DOR_CODE_CUR": "0100",
@@ -110,7 +145,6 @@ class TestLookupProperty:
                     "ASSESSED_VAL_CUR": 148298.0,
                     "PRICE_1": 69000.0,
                     "DOS_1": "12/01/1991",
-                    "LEGAL": "LOT SIZE 75.000 X 100",
                 },
                 "geometry": {"x": -80.179, "y": 25.949},
             }
@@ -134,7 +168,7 @@ class TestLookupProperty:
         assert result.folio == "34-1136-003-3330"
         assert result.zoning_code == "R-1"
         assert result.lot_size_sqft == 7500.0
-        assert result.lot_dimensions == "75 x 100"
+        assert not result.lot_dimensions
         assert result.bedrooms == 4
         assert result.bathrooms == 3.0
         assert result.year_built == 1962
@@ -144,20 +178,20 @@ class TestLookupProperty:
         features = [
             {
                 "attributes": {
-                    "TRUE_SITE_ADDR": "171 NE 46 ST",
+                    "TRUE_SITE_ADDR_NO_UNIT": "171 NE 46 ST",
                     "TRUE_OWNER1": "WRONG OWNER",
                 }
             },
             {
                 "attributes": {
-                    "TRUE_SITE_ADDR": "171 NE 209 TER",
+                    "TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER",
                     "TRUE_OWNER1": "CORRECT OWNER",
                 }
             },
         ]
 
         best = _select_best_address_feature(features, "171 NE 209 TER")
-        assert best["attributes"]["TRUE_SITE_ADDR"] == "171 NE 209 TER"
+        assert best["attributes"]["TRUE_SITE_ADDR_NO_UNIT"] == "171 NE 209 TER"
         assert best["attributes"]["TRUE_OWNER1"] == "CORRECT OWNER"
 
     @pytest.mark.asyncio
@@ -166,7 +200,7 @@ class TestLookupProperty:
         ["171 NE 209 TER", "171 NE 209 TER"],
     ])
     async def test_miami_dade_ambiguous_fallback_never_queries_zoning(self, addresses):
-        features = [{"attributes": {"TRUE_SITE_ADDR": address, "FOLIO": str(index)}}
+        features = [{"attributes": {"TRUE_SITE_ADDR_NO_UNIT": address, "FOLIO": str(index)}}
                     for index, address in enumerate(addresses)]
         with (
             patch("plotlot.retrieval.property._query_arcgis", new_callable=AsyncMock,
@@ -397,12 +431,11 @@ class TestLookupProperty:
             {
                 "attributes": {
                     "FOLIO": "12345",
-                    "TRUE_SITE_ADDR": "100 NW 1 AVE",
+                    "TRUE_SITE_ADDR_NO_UNIT": "100 NW 1 AVE",
                     "TRUE_SITE_CITY": "MIAMI GARDENS",
                     "TRUE_OWNER1": "OWNER",
                     "LOT_SIZE": 5000.0,
                     "YEAR_BUILT": 2000,
-                    "LEGAL": "",
                 },
                 "geometry": {"x": -80.225, "y": 25.942},
             }
@@ -436,12 +469,11 @@ class TestLookupProperty:
             {
                 "attributes": {
                     "FOLIO": "67890",
-                    "TRUE_SITE_ADDR": "200 SW 2 ST",
+                    "TRUE_SITE_ADDR_NO_UNIT": "200 SW 2 ST",
                     "TRUE_SITE_CITY": "UNINCORPORATED",
                     "TRUE_OWNER1": "OWNER",
                     "LOT_SIZE": 7000.0,
                     "YEAR_BUILT": 1985,
-                    "LEGAL": "",
                 },
                 "geometry": {"x": -80.3, "y": 25.8},
             }
