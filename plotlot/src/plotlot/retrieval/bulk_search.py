@@ -64,13 +64,13 @@ MDC_FIELDS = CountyFieldMap(
     sale_price="PRICE_1",
     lot_size="LOT_SIZE",
     lot_size_unit="sqft",
-    address="TRUE_SITE_ADDR",
+    address="TRUE_SITE_ADDR_NO_UNIT",
     city="TRUE_SITE_CITY",
     assessed_value="ASSESSED_VAL_CUR",
     year_built="YEAR_BUILT",
     folio="FOLIO",
     out_fields=(
-        "FOLIO,TRUE_SITE_ADDR,TRUE_SITE_CITY,TRUE_OWNER1,"
+        "FOLIO,TRUE_SITE_ADDR_NO_UNIT,TRUE_SITE_CITY,TRUE_OWNER1,"
         "DOR_CODE_CUR,DOR_DESC,LOT_SIZE,YEAR_BUILT,"
         "ASSESSED_VAL_CUR,PRICE_1,DOS_1"
     ),
