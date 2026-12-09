@@ -14,6 +14,7 @@ test("signed browser starts one actual host identity revision and reads the same
       posts++;
   });
   await sign(context);
+  console.log("journey-phase:navigate");
   await page.goto("/projects");
   await page.getByTestId("sidebar-nav-analyses").click();
   await page.getByLabel("Choose a workspace to see its linked analyses.").selectOption(workspace);
@@ -27,7 +28,9 @@ test("signed browser starts one actual host identity revision and reads the same
     { timeout: 52_000 },
   );
   await start.click();
+  console.log("journey-phase:write");
   const saved = await write;
+  console.log("journey-phase:validate-receipt");
   expect(saved.status()).toBe(200);
   const receipt = parseReceipt(await saved.json(), analysis, 200);
   if (receipt?.state !== "recorded") throw Error("No valid recorded receipt");
@@ -39,6 +42,7 @@ test("signed browser starts one actual host identity revision and reads the same
     (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
   );
   await page.reload();
+  console.log("journey-phase:reload");
   const recovered = await read;
   expect(recovered.status()).toBe(200);
   expect(parseReceipt(await recovered.json(), analysis, 200)).toEqual(receipt);
@@ -46,6 +50,7 @@ test("signed browser starts one actual host identity revision and reads the same
   await expect(page.getByText("Unpriced · Release blocked")).toBeVisible();
   expect(posts).toBe(1);
   await sign(context, "tenant_a_viewer");
+  console.log("journey-phase:viewer");
   const viewerRead = page.waitForResponse(
     (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
   );
@@ -55,6 +60,7 @@ test("signed browser starts one actual host identity revision and reads the same
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
   await expect(page.getByRole("button", { name: "Start identity screen" })).toHaveCount(0);
   await sign(context, "tenant_b_analyst");
+  console.log("journey-phase:tenant-switch");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByText("You don’t have access to this workspace.")).toBeVisible();
   await expect(page.getByText(receipt.payload_sha256)).toHaveCount(0);

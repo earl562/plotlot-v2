@@ -28,6 +28,16 @@ from tests.security.owned_workspace_postgres import ROOT, OwnedDatabase, owned_p
 FRONTEND = ROOT / "frontend"
 
 
+def browser_phase(output: str) -> str:
+    # Never echo subprocess text: assertion diagnostics can contain credentials.
+    allowed = {"navigate", "write", "validate-receipt", "reload", "viewer", "tenant-switch"}
+    for line in reversed(output.splitlines()):
+        marker = line.strip().removeprefix("journey-phase:")
+        if line.strip().startswith("journey-phase:") and marker in allowed:
+            return marker
+    return "unreported"
+
+
 @contextmanager
 def process(
     args: list[str],
@@ -86,11 +96,8 @@ def browser(env: dict[str, str], expected: str | None = None) -> BrowserReceipt:
     ) as child:
         output, _ = child.communicate(timeout=105)
         if child.returncode != 0:
-            raise RuntimeError(
-                "Read-only browser recovery failed"
-                if expected
-                else "Initial browser journey failed"
-            )
+            journey = "Read-only browser recovery" if expected else "Initial browser journey"
+            raise RuntimeError(f"{journey} failed; last reported phase: {browser_phase(output)}")
     rows = [
         line.strip()
         for line in output.splitlines()
