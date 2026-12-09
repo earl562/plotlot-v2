@@ -32,7 +32,10 @@ test("signed browser starts one actual host identity revision and reads the same
   const saved = await write;
   console.log("journey-phase:validate-receipt");
   expect(saved.status()).toBe(200);
-  const receipt = parseReceipt(await saved.json(), analysis, 200);
+  console.log("journey-phase:read-response-body");
+  const body: unknown = await saved.json();
+  console.log("journey-phase:check-receipt-schema");
+  const receipt = parseReceipt(body, analysis, 200);
   if (receipt?.state !== "recorded") throw Error("No valid recorded receipt");
   expect(receipt.code).toBe("identity-unavailable");
   expect(receipt.pricing_status).toBe("unpriced");
