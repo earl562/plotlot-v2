@@ -27,3 +27,15 @@ lot dimensions remain unknown. Separate same-folio probes accepted the subject,
 bulk lead and sales field lists. Those probes establish schema compatibility,
 not the arms-length status or comparability of any sale. Local HTTPS validation
 failed for the separate zoning spatial queries; no district was verified.
+
+County GIS cross-check (2026-12-09 01:19 UTC, read-only, TLS verified):
+query the parcel layer above by folio 3411360033330 with outSR=2236, then
+submit the returned polygon (inSR=2236) to the county's
+[Municipal Zoning layer](https://gisweb.miamidade.gov/arcgis/rest/services/LandManagement/MD_Zoning/MapServer/2).
+Both esriSpatialRelIntersects and esriSpatialRelWithin returned one feature:
+OBJECTID 3809, MUNICID 34, MUNICNAME MIAMI GARDENS, ZONE R-1.
+This supports a county-mapped base district independently of the old test
+expectation. The service description and copyright text were empty; the
+retrieval timestamp is not the map's effective date or a reuse grant.
+No overlay determination, city confirmation, or independent reviewer approval.
+Do not promote this observation to a unit count or an offer.
