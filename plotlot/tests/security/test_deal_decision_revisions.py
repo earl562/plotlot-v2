@@ -43,8 +43,8 @@ def _digest(value) -> str:
 ROOT_HASH = sha256(b"recorded R8 fixture payload").hexdigest()
 
 
-def _store_authority(database, analysis, run, root_hash):
-    tenant = "tenant_" + sha256(ORG.encode()).hexdigest()
+def _store_authority(database, analysis, run, root_hash, *, workspace: str, organization: str):
+    tenant = "tenant_" + sha256(organization.encode()).hexdigest()
     docs = {}
 
     def put(value):
@@ -54,7 +54,7 @@ def _store_authority(database, analysis, run, root_hash):
 
     scope = {
         "tenantId": tenant,
-        "workspaceId": "workspace_" + WORKSPACE,
+        "workspaceId": "workspace_" + workspace,
         "analysisId": "analysis_" + analysis,
         "runId": run,
         "parentSha256": root_hash,
@@ -90,7 +90,7 @@ def _store_authority(database, analysis, run, root_hash):
                 """INSERT INTO plotlot.raw_snapshots(tenant_id,snapshot_id,object_key,content_sha256,
                 byte_length,source_uri,fetched_at,encryption_algorithm,encryption_key_id,retain_until,object_version_id)
                 VALUES (%s,%s,%s,%s,1,'urn:offline',now(),'fixture','fixture',now()+interval '1 day','v1')""",
-                (WORKSPACE, snap, snap, digest),
+                (workspace, snap, snap, digest),
             )
             cur.execute(
                 """INSERT INTO plotlot.deal_records
@@ -98,7 +98,7 @@ def _store_authority(database, analysis, run, root_hash):
                  snapshot_version,rights_ref,purpose,valid_from,valid_until)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'v1',%s,'internal-comp-review',now()-interval '1 day',now()+interval '1 day')""",
                 (
-                    WORKSPACE,
+                    workspace,
                     analysis,
                     tenant,
                     run.removeprefix("engrun_"),
@@ -116,7 +116,7 @@ def _store_authority(database, analysis, run, root_hash):
                 root_sha,record_sha,source_sha,purpose,effective_on,as_of,rights_sha,provenance_root,valid_from,valid_until)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now()-interval '1 day',now()+interval '1 day')""",
                 (
-                    WORKSPACE,
+                    workspace,
                     analysis,
                     tenant,
                     run.removeprefix("engrun_"),
@@ -217,7 +217,9 @@ async def assert_scoped_decision(
 ):
     params = {"workspace_id": WORKSPACE}
     path = f"/api/v1/analyses/{analysis}/deal-decisions"
-    packet, jurisdiction = _store_authority(migrated, analysis, run, root_hash)
+    packet, jurisdiction = _store_authority(
+        migrated, analysis, run, root_hash, workspace=WORKSPACE, organization=ORG
+    )
     action = {
         "expected_revision": 1,
         "expected_parent_sha256": root_hash,
