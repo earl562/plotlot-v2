@@ -1,6 +1,8 @@
 """Start or read the immutable initial identity screen of an existing analysis."""
 
 import json
+from asyncio import CancelledError
+from time import monotonic_ns
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -18,6 +20,7 @@ from plotlot.api.identity_runner import (
 )
 from plotlot.api.workspace_admission import WorkspaceAdmission, require_workspace_admission
 from plotlot.storage.identity_screen import ScreenBinding, find_start, reserve_start
+from plotlot.observability.logging import RunnerObservation, observe_runner
 
 router = APIRouter()
 PATH = "/analyses/{analysis_id}/identity-screen"
@@ -53,6 +56,10 @@ class ScreenReceipt(BaseModel):
 
 
 def busy_receipt(binding: ScreenBinding, response: Response) -> ScreenReceipt:
+    # A prior reservation is only being read. No child ever acquired a slot.
+    observe_runner(
+        RunnerObservation(binding.engine_run_id, "read", "not-dispatched", "runner-busy", 0)
+    )
     response.status_code = 202
     response.headers["Retry-After"] = "1"
     return ScreenReceipt(
@@ -89,7 +96,29 @@ async def receipt(
             "append": append,
             "command": command.model_dump(mode="json"),
         }
-    result = await runner.invoke(json.dumps(envelope).encode()) if runner else unavailable()
+    started = monotonic_ns()
+    reason, outcome = "unexpected", "failed"
+    try:
+        result = await runner.invoke(json.dumps(envelope).encode()) if runner else unavailable()
+        if runner is None:
+            reason, outcome = "not-configured", "not-dispatched"
+        elif isinstance(result, RunnerFailure):
+            reason = result.diagnostic_reason
+        else:
+            reason, outcome = result.screen.code, "recorded"
+    except CancelledError:
+        reason = "cancelled"
+        raise
+    finally:
+        observe_runner(
+            RunnerObservation(
+                binding.engine_run_id,
+                "execute" if first else "read",
+                outcome,
+                reason,
+                (monotonic_ns() - started) // 1_000_000,
+            )
+        )
     if isinstance(result, RunnerFailure):
         # Absence after dispatch cannot prove that observation never occurred. Never auto-reissue.
         return ScreenReceipt(

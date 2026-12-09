@@ -113,10 +113,19 @@ def _server_derived_fields(
 
 
 async def authorize_request(request: Request, call_next: CallNext) -> Response:
+    if request.method == HTTPMethod.GET and request.url.path == "/api/v1/me/workspace-options":
+        # The directory verifies Clerk identity itself; no workspace can be chosen yet.
+        return await call_next(request)
     initial_screen = re.fullmatch(r"/api/v1/analyses/([^/]+)/identity-screen", request.url.path)
+    deal_decision = re.fullmatch(
+        r"/api/v1/analyses/[^/]+/deal-decisions(?:/approval)?", request.url.path
+    )
     workspace_targeted = (
         request.method == HTTPMethod.GET and request.url.path == "/api/v1/analyses"
-    ) or (request.method in {HTTPMethod.GET, HTTPMethod.POST} and initial_screen is not None)
+    ) or (
+        request.method in {HTTPMethod.GET, HTTPMethod.POST}
+        and (initial_screen is not None or deal_decision is not None)
+    )
     user = (
         await get_current_user(request, mandatory=True)
         if workspace_targeted

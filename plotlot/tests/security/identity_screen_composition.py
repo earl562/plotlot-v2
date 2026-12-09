@@ -18,6 +18,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.security.owned_workspace_postgres import OwnedDatabase, ROOT
 from tests.security.test_clerk_auth import _key_pair, _token, _verifier
 from tests.security.test_workspace_admission import ORG, WORKSPACE, Sign
+from tests.security.test_deal_decision_revisions import assert_scoped_decision
 
 from plotlot.api import auth
 from plotlot.api.main import app
@@ -112,6 +113,35 @@ async def test_host_persists_real_node_result_and_fresh_process_reads_it(
             )
         ]
 
+    def current_sign(claims):
+        return _token(key, "composition", now=datetime.now(UTC), claims={"org_id": ORG, **claims})
+
+    async def restart_decision(path, params, headers, expected):
+        verified = subprocess.run(
+            [sys.executable, "-m", "tests.security.identity_screen_composition"],
+            cwd=ROOT,
+            env=env,
+            input=json.dumps([jwk, signed, path, params, None, expected]),
+            text=True,
+            capture_output=True,
+            timeout=75,
+            check=False,
+        )
+        assert verified.returncode == 0, "Fresh-interpreter private decision read failed"
+
+    # Same real immutable R8 run; the only sales and approval rights in this cluster are
+    # explicitly synthetic. No provider, vendor appraisal, or external release is involved.
+    await assert_scoped_decision(
+        client,
+        migrated,
+        analysis,
+        saved["run_id"],
+        saved["payload_sha256"],
+        current_sign,
+        headers,
+        restart=restart_decision,
+    )
+
 
 async def _refresh() -> None:
     jwk, token, path, params, body, expected = json.load(sys.stdin)
@@ -121,6 +151,9 @@ async def _refresh() -> None:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers = {"Authorization": f"Bearer {token}"}
             refreshed = await client.get(path, headers=headers, params=params)
+            if body is None:
+                assert refreshed.status_code == 200 and refreshed.json() == expected
+                return
             retried = await client.post(path, headers=headers, params=params, json=body)
             assert refreshed.status_code == retried.status_code == 200
             assert refreshed.json() == retried.json() == expected

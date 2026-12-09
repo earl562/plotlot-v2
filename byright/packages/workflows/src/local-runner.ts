@@ -1,17 +1,34 @@
+import { parseUniqueJson } from "@byright/data"
 import { CandidateStoreError, openCandidateScreenStore } from "@byright/data/candidate-screen-store"
-import { localMessageLimit, parseLocalInvocation } from "./local-invocation.js"
+import { dealInvocationVersion, invokeDealDecision } from "./decision-invocation.js"
 import { runLocalEngine } from "./local-engine.js"
+import { localMessageLimit, parseLocalInvocation } from "./local-invocation.js"
 
 async function main() {
   if (process.argv.length !== 2) throw new CandidateStoreError("invalid-input")
   const chunks: Buffer[] = []
   let length = 0
   for await (const chunk of process.stdin) {
-    if (!Buffer.isBuffer(chunk) || (length += chunk.length) > localMessageLimit)
-      throw new CandidateStoreError("invalid-input")
+    if (!Buffer.isBuffer(chunk)) throw new CandidateStoreError("invalid-input")
+    length += chunk.length
+    if (length > localMessageLimit) throw new CandidateStoreError("invalid-input")
     chunks.push(chunk)
   }
-  const input = parseLocalInvocation(Buffer.concat(chunks, length))
+  const bytes = Buffer.concat(chunks, length)
+  let wire: unknown
+  try {
+    wire = parseUniqueJson(bytes)
+  } catch {
+    throw new CandidateStoreError("invalid-input")
+  }
+  if (
+    wire &&
+    typeof wire === "object" &&
+    "version" in wire &&
+    wire.version === dealInvocationVersion
+  )
+    return invokeDealDecision(wire)
+  const input = parseLocalInvocation(bytes)
   const dsn = process.env["BYRIGHT_ENGINE_DATABASE_URL"]
   const dbUrl = dsn ? URL.parse(dsn) : null
   if (

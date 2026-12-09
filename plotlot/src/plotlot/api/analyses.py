@@ -13,11 +13,12 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from plotlot.api.identity_screen import router as identity_screen_router
+from plotlot.api.deal_decisions import router as deal_decisions_router
 from plotlot.api.workspace_admission import WorkspaceAdmission, require_workspace_admission
 from plotlot.storage.db import get_session
 from plotlot.storage.models import Analysis, AnalysisRun, Project, Site, Workspace
@@ -25,6 +26,7 @@ from plotlot.storage.models import Analysis, AnalysisRun, Project, Site, Workspa
 
 router = APIRouter(prefix="/api/v1", tags=["analysis_lifecycle"])
 router.include_router(identity_screen_router)
+router.include_router(deal_decisions_router)
 
 
 class AnalysisCreateRequest(BaseModel):
@@ -42,6 +44,8 @@ class AnalysisRunCreateRequest(BaseModel):
 
 @router.get("/analyses")
 async def list_analyses(
+    request: Request,
+    response: Response,
     admission: WorkspaceAdmission = Depends(require_workspace_admission),
     project_id: str | None = None,
     site_id: str | None = None,
@@ -49,6 +53,10 @@ async def list_analyses(
     limit: int = 50,
     offset: int = 0,
 ):
+    if any(key in request.query_params for key in ("view", "after", "analysis_id")):
+        from plotlot.api.workspace_directory import list_analysis_options
+
+        return await list_analysis_options(request, response, admission)
     q = select(Analysis).where(Analysis.workspace_id == admission.workspace_id)
     if project_id:
         q = q.where(Analysis.project_id == project_id)

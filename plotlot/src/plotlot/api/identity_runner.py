@@ -4,7 +4,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -13,9 +12,18 @@ from typing import Final, Literal
 from urllib.parse import unquote, urlsplit
 
 import anyio
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    TypeAdapter,
+    ValidationError,
+)
 
 from plotlot.config import settings
+from plotlot.api.decision_runner import bounded_bytes
 
 MODULE: Final = (
     Path(__file__).resolve().parents[4] / "byright/packages/workflows/dist/local-runner.js"
@@ -104,6 +112,14 @@ class StoredScreen(PrivateWireModel):
 class RunnerFailure(PrivateWireModel):
     ok: Literal[False]
     code: FailureCode
+    # Host-only diagnostic; never accepted in a child frame or sent to a customer.
+    _transport_reason: Literal["timeout", "invalid-frame", "process-error"] | None = PrivateAttr(
+        default=None
+    )
+
+    @property
+    def diagnostic_reason(self) -> str:
+        return self._transport_reason or self.code
 
 
 WIRE_RESULT: Final[TypeAdapter[StoredScreen | RunnerFailure]] = TypeAdapter(
@@ -111,8 +127,12 @@ WIRE_RESULT: Final[TypeAdapter[StoredScreen | RunnerFailure]] = TypeAdapter(
 )
 
 
-def unavailable() -> RunnerFailure:
-    return RunnerFailure(ok=False, code="engine-unavailable")
+def unavailable(
+    reason: Literal["timeout", "invalid-frame", "process-error"] | None = None,
+) -> RunnerFailure:
+    failure = RunnerFailure(ok=False, code="engine-unavailable")
+    failure._transport_reason = reason
+    return failure
 
 
 class InvalidWire(Exception):
@@ -178,42 +198,18 @@ class LocalRunner:
             "BYRIGHT_PBC_PARCEL_LIVE": "1" if self.live else "0",
         }
         try:
-            with anyio.fail_after(TIMEOUT_SECONDS):
-                async with await anyio.open_process(
-                    [str(self.node), str(MODULE)],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    env=env,
-                    cwd=MODULE.parent,
-                ) as process:
-                    assert process.stdin is not None and process.stdout is not None
-                    try:
-                        await process.stdin.send(payload)
-                        await process.stdin.aclose()
-                        output = bytearray()
-                        async for block in process.stdout:
-                            if len(output) + len(block) > LIMIT:
-                                return unavailable()
-                            output.extend(block)
-                        if await process.wait() != 0:
-                            return unavailable()
-                    finally:
-                        if process.returncode is None:
-                            try:
-                                process.kill()
-                            except ProcessLookupError:
-                                pass  # exited between poll and kill
-                    return decode_frame(output)
+            return decode_frame(
+                await bounded_bytes(self.node, MODULE, payload, env, LIMIT, TIMEOUT_SECONDS)
+            )
+        except TimeoutError:
+            return unavailable("timeout")
         except (
-            OSError,
-            TimeoutError,
             InvalidWire,
             ValidationError,
             UnicodeDecodeError,
             json.JSONDecodeError,
             RecursionError,
-            anyio.BrokenResourceError,
-            anyio.ClosedResourceError,
         ):
-            return unavailable()
+            return unavailable("invalid-frame")
+        except (OSError, anyio.BrokenResourceError, anyio.ClosedResourceError):
+            return unavailable("process-error")

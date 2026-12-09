@@ -2,6 +2,7 @@
 
 import json
 import logging
+from uuid import uuid4
 
 import pytest
 
@@ -69,7 +70,8 @@ class TestJSONFormatter:
     def test_json_formatter_includes_correlation_id(self):
         """Correlation ID appears in JSON output when set."""
         formatter = JSONFormatter()
-        token = correlation_id.set("test-123")
+        issued = str(uuid4())
+        token = correlation_id.set(issued)
         try:
             record = logging.LogRecord(
                 name="test",
@@ -81,7 +83,7 @@ class TestJSONFormatter:
                 exc_info=None,
             )
             parsed = json.loads(formatter.format(record))
-            assert parsed["correlation_id"] == "test-123"
+            assert parsed["correlation_id"] == issued
         finally:
             correlation_id.reset(token)
 

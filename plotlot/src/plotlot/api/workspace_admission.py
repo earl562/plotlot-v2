@@ -1,12 +1,13 @@
 """Bind a verified Clerk identity to a single host workspace and DB transaction."""
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plotlot.api.auth_types import Actor, Capability
@@ -39,6 +40,23 @@ def _requested_workspace(request: Request) -> str:
 
 
 @asynccontextmanager
+async def bounded_listing(session: AsyncSession) -> AsyncIterator[None]:
+    """Bound grant locks and slow reads without changing other workspace operations."""
+    try:
+        await session.execute(
+            text("""SELECT set_config('lock_timeout','1500ms',true),
+                                  set_config('statement_timeout','5s',true)""")
+        )
+        yield
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) not in {"55P03", "57014"}:
+            raise
+        raise HTTPException(
+            503, "Selection temporarily unavailable", headers={"Cache-Control": "private, no-store"}
+        ) from None
+
+
+@asynccontextmanager
 async def admit_workspace(
     request: Request, verified: Actor, capability: Capability
 ) -> AsyncIterator[WorkspaceAdmission]:
@@ -48,7 +66,16 @@ async def admit_workspace(
     workspace_id = _requested_workspace(request)
     tenant = set_tenant(workspace_id)
     try:
-        async with await get_session() as session, session.begin():
+        picker = (
+            request.scope.get("method") == "GET"
+            and request.scope.get("path") == "/api/v1/analyses"
+            and request.query_params.get("view") == "identity-picker"
+        )
+        async with (
+            await get_session() as session,
+            session.begin(),
+            bounded_listing(session) if picker else nullcontext(),
+        ):
             role = await session.scalar(
                 select(WorkspaceMember.role)
                 .where(

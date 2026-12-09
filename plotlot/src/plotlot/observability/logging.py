@@ -9,6 +9,8 @@ import json
 import logging
 from contextvars import ContextVar
 from datetime import datetime, timezone
+from dataclasses import dataclass
+from uuid import UUID
 
 # Async-safe correlation ID — propagates through await chains automatically
 correlation_id: ContextVar[str] = ContextVar("correlation_id", default="")
@@ -17,6 +19,69 @@ correlation_id: ContextVar[str] = ContextVar("correlation_id", default="")
 def get_correlation_id() -> str:
     """Return the current correlation ID, or empty string if not set."""
     return correlation_id.get()
+
+
+@dataclass(frozen=True, slots=True)
+class RunnerObservation:
+    """Only values derived from a host reservation, bounded operation, and monotonic clock."""
+
+    engine_run_id: UUID
+    operation: str
+    outcome: str
+    reason: str
+    duration_ms: int
+
+    def fields(self) -> dict[str, str | int]:
+        # Do not stringify unvalidated objects, exception messages, or a substituted
+        # child result. Unknown enum members degrade to a constant, never free text.
+        reasons = {
+            "unsupported-scope",
+            "run-window-invalid",
+            "identity-conflict",
+            "identity-unavailable",
+            "identity-ambiguous",
+            "requested-scope-complete",
+            "invalid-input",
+            "not-found",
+            "stale-revision",
+            "idempotency-conflict",
+            "run-binding-conflict",
+            "integrity-failed",
+            "unsafe-role",
+            "engine-unavailable",
+            "timeout",
+            "invalid-frame",
+            "process-error",
+            "not-configured",
+            "cancelled",
+            "unexpected",
+            "runner-busy",
+        }
+        if (
+            not isinstance(self.engine_run_id, UUID)
+            or self.engine_run_id.version != 4
+            or self.operation not in ("read", "execute")
+            or self.outcome not in ("recorded", "failed", "not-dispatched")
+            or type(self.duration_ms) is not int
+            or not 0 <= self.duration_ms < 2**53
+        ):
+            return {}
+        return {
+            "run_id": "engrun_" + str(UUID(int=self.engine_run_id.int)),
+            "operation": self.operation,
+            "outcome": self.outcome,
+            "reason": self.reason if self.reason in reasons else "unexpected",
+            "duration_ms": self.duration_ms,
+        }
+
+
+def observe_runner(event: RunnerObservation) -> None:
+    logger = logging.getLogger("plotlot.observability.identity_runner")
+    logger.log(
+        logging.INFO if event.outcome == "recorded" else logging.WARNING,
+        "identity.runner.attempt",
+        extra={"runner_observation": event},
+    )
 
 
 class JSONFormatter(logging.Formatter):
@@ -31,17 +96,24 @@ class JSONFormatter(logging.Formatter):
         }
 
         cid = correlation_id.get()
-        if cid:
-            log_entry["correlation_id"] = cid
+        if isinstance(cid, str) and len(cid) == 36:
+            try:
+                issued = UUID(cid)
+            except ValueError:
+                issued = None
+            if issued is not None and issued.version == 4 and str(issued) == cid:
+                log_entry["correlation_id"] = cid
 
         if record.exc_info and record.exc_info[1]:
             log_entry["exception"] = self.formatException(record.exc_info)
 
-        # Include any extra fields passed via logger.info("msg", extra={...})
-        for key in ("county", "municipality", "address", "step", "duration_ms"):
-            val = getattr(record, key, None)
-            if val is not None:
-                log_entry[key] = val
+        event = getattr(record, "runner_observation", None)
+        if type(event) is RunnerObservation:
+            log_entry.update(event.fields())
+        else:
+            duration = getattr(record, "duration_ms", None)
+            if type(duration) is int and 0 <= duration < 2**53:
+                log_entry["duration_ms"] = duration
 
         return json.dumps(log_entry, default=str)
 
