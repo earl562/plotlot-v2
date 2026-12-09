@@ -92,11 +92,11 @@ class TestWithinMonths:
         now = datetime(2026, 6, 1, tzinfo=timezone.utc)
         assert not _within_months("2020-01-01", 12, now)
 
-    def test_missing_date_not_excluded(self):
-        assert _within_months("", 12)
-
-    def test_unparseable_date_not_excluded(self):
-        assert _within_months("not-a-date", 12)
+    def test_only_dated_sales_on_or_before_the_valuation_day_qualify(self):
+        now = datetime(2026, 6, 1, 14, tzinfo=timezone.utc)
+        for invalid in ("", "not-a-date", "2026-06-02"):
+            assert not _within_months(invalid, 12, now)
+        assert _within_months("2026-06-01", 12, now)
 
 
 class TestClassifyImproved:
@@ -231,6 +231,37 @@ async def test_replayed_gis_row_does_not_displace_a_distinct_candidate():
     ):
         result = await find_comparables(subject, max_comps=2)
     assert [sale.sale_price for sale in result.comparables] == [100000, 130000]
+
+
+async def test_discarded_recent_sales_do_not_raise_selected_comp_confidence():
+    from datetime import timedelta
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    today = datetime.now(timezone.utc).date()
+    rows = [
+        {
+            "attributes": {
+                "SALE_DATE": (today - timedelta(days=age)).isoformat(),
+                "PRICE": 120000 + i,
+            },
+            "geometry": {"x": -80.1 - delta - i * 0.0001, "y": 26.1},
+        }
+        for age, delta in [(1, 0.02), (250, 0.001)]
+        for i in range(5)
+    ]
+    with (
+        patch(
+            "plotlot.pipeline.comps_sources.resolve_sales_dataset",
+            new=AsyncMock(return_value=("fixture", ["SALE_DATE", "PRICE"])),
+        ),
+        patch("plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=rows)),
+    ):
+        result = await find_comparables(PropertyRecord(county="Broward", lat=26.1, lng=-80.1))
+    assert len(result.comparables) == 5
+    assert all(s.sale_date == (today - timedelta(days=250)).isoformat() for s in result.comparables)
+    assert result.confidence == 0.8
 
 
 class TestSanDiegoCompTuning:

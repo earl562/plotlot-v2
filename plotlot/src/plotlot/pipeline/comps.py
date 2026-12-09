@@ -153,17 +153,17 @@ def _parse_sale_date(val: object) -> str:
 def _within_months(date_str: str, months: int, now: datetime | None = None) -> bool:
     """True if ``date_str`` (YYYY-MM-DD) is within ``months`` of ``now``.
 
-    Unknown or unparseable dates return True (we don't exclude on missing data).
+    A dated, completed sale is required to establish recency.
     """
     if not date_str:
-        return True
+        return False
     now = now or datetime.now(timezone.utc)
     try:
         d = datetime.strptime(date_str[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
     except ValueError:
-        return True
+        return False
     cutoff = now - timedelta(days=round(months * _DAYS_PER_MONTH))
-    return d >= cutoff
+    return cutoff.date() <= d.date() <= now.date()
 
 
 def _is_arms_length(price: float) -> bool:
@@ -468,7 +468,6 @@ async def find_comparables(
 
     land_comps: list[ComparableSale] = []
     unit_comps: list[ComparableSale] = []
-    land_recent_flags: list[bool] = []
     seen_features: set[str] = set()
 
     for feat in features:
@@ -545,7 +544,6 @@ async def find_comparables(
                 price_per_acre=round(ppa, 2),
             )
         )
-        land_recent_flags.append(_within_months(sale_date, 6, now))
 
     # Sort by distance, keep the closest N of each set.
     land_comps.sort(key=lambda c: c.distance_miles)
@@ -579,7 +577,11 @@ async def find_comparables(
     result.unit_comparables = unit_comps
 
     # --- Confidence + notes ---
-    fraction_recent = sum(land_recent_flags[:max_comps]) / len(land_comps) if land_comps else 0.0
+    fraction_recent = (
+        sum(_within_months(sale.sale_date, 6, now) for sale in land_comps) / len(land_comps)
+        if land_comps
+        else 0.0
+    )
     result.confidence = _score_confidence(len(land_comps), fraction_recent)
 
     if not land_comps and not unit_comps:
