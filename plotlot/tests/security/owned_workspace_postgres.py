@@ -7,11 +7,11 @@ import secrets
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg2
 
@@ -40,11 +40,9 @@ class OwnedDatabase:
         )
 
 
-@contextmanager
-def owned_postgres() -> Iterator[OwnedDatabase]:
+def _local_docker(env: dict[str, str]) -> Callable[..., str]:
     if not __debug__:
         raise RuntimeError("Ownership checks must not be disabled")
-    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
 
     def docker(*args: str) -> str:
         return subprocess.run(
@@ -57,7 +55,43 @@ def owned_postgres() -> Iterator[OwnedDatabase]:
     def local(*args: str) -> str:
         return docker("--host", endpoint, *args)
 
-    tag = str(uuid4())
+    return local
+
+
+def _remove_owned(local: Callable[..., str], tag: UUID, expected: str | None = None) -> None:
+    label = f"{LABEL}={tag}"
+    selector = ("--no-trunc", "--filter", f"label={label}")
+    owned = local("ps", "-aq", *selector)
+    if owned:
+        assert re.fullmatch("[0-9a-f]{64}", owned) and (expected is None or owned == expected)
+        identity = local(
+            "inspect",
+            "--format",
+            '{{.Id}} {{.Name}} {{.Config.Image}} {{index .Config.Labels "' + LABEL + '"}}',
+            owned,
+        )
+        assert identity == f"{owned} /plotlot-r7-{tag} {IMAGE} {tag}"
+        mounts = json.loads(local("inspect", "--format", "{{json .Mounts}}", owned))
+        assert [(m["Type"], m["Destination"]) for m in mounts] == [
+            ("tmpfs", "/var/lib/postgresql/data")
+        ]
+        local("rm", "--force", owned)
+    assert local("ps", "-aq", *selector) == ""
+    print(f"Cleanup confirmed: no container with {label}; database was tmpfs")
+
+
+def recover_owned_postgres(tag: UUID) -> None:
+    """Parent watchdog may recheck only its exact, invocation-labelled fixture."""
+    _remove_owned(_local_docker({"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}), tag)
+
+
+@contextmanager
+def owned_postgres(*, owner_tag: UUID | None = None) -> Iterator[OwnedDatabase]:
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+    local = _local_docker(env)
+
+    owner_tag = owner_tag or uuid4()
+    tag = str(owner_tag)
     name = f"plotlot-r7-{tag}"
     owner = f"{LABEL}={tag}"
     secret = secrets.token_hex(24)
@@ -126,10 +160,4 @@ def owned_postgres() -> Iterator[OwnedDatabase]:
         yield database
     finally:
         # Recover by the invocation's unique label even if create timed out.
-        owned = local("ps", "-aq", "--no-trunc", "--filter", f"label={owner}")
-        if owned:
-            assert container is None or owned == container
-            check(owned)
-            local("rm", "--force", owned)
-        assert local("ps", "-aq", "--filter", f"label={owner}") == ""
-        print(f"Cleanup confirmed: no container with {owner}; database was tmpfs")
+        _remove_owned(local, owner_tag, container)

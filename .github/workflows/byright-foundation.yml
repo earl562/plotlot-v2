@@ -8,6 +8,7 @@ on:
       - 'plotlot/src/plotlot/protocol/**'
       - 'plotlot/src/plotlot/api/**'
       - 'plotlot/src/plotlot/config.py'
+      - 'plotlot/src/plotlot/observability/**'
       - 'plotlot/src/plotlot/security/**'
       - 'plotlot/src/plotlot/storage/**'
       - 'plotlot/alembic/**'
@@ -15,6 +16,7 @@ on:
       - 'plotlot/tests/conftest.py'
       - 'plotlot/tests/security/**'
       - 'plotlot/tests/unit/test_identity_runner.py'
+      - 'plotlot/tests/unit/test_observability.py'
       - 'plotlot/tests/unit/test_ci_eval_gate.py'
       - 'plotlot/tests/unit/test_eval_flow.py'
       - 'plotlot/tests/unit/test_identity_frontend_contract.py'
@@ -64,7 +66,8 @@ jobs:
       - name: Verify host runtime and canonical OpenAPI export
         working-directory: plotlot
         run: |
-          uv sync --frozen --python 3.12 --extra dev --extra eval
+          uv sync --frozen --python 3.12.13 --extra dev --extra eval
+          uv run --no-sync python -c 'import sys; assert sys.version_info[:3] == (3, 12, 13), sys.version'
           uv run --no-sync pytest -q tests/contracts/test_engine_protocol.py tests/contracts/test_openapi_snapshot.py tests/contracts/test_protocol_runtime_errors.py
       - name: Verify domain and host fixture
         env:
@@ -98,12 +101,18 @@ jobs:
           npm ci
           npx --no-install tsc --noEmit --incremental false
           npm run test:ui
+      - name: Verify structured trace formatting
+        working-directory: plotlot
+        run: uv run --no-sync pytest -q tests/unit/test_observability.py::TestJSONFormatter
       - name: Verify authenticated workspace admission on migrated PostgreSQL
         working-directory: plotlot
         run: |
           docker pull "$(uv run --no-sync python -c 'import runpy; print(runpy.run_path("tests/security/owned_workspace_postgres.py")["IMAGE"])')"
           uv run --no-sync pytest -qs tests/security/test_workspace_admission.py tests/security/test_clerk_auth.py tests/storage/test_migrations.py
           uv run --no-sync pytest -qs tests/security/test_identity*.py tests/unit/test_identity_runner.py
+      - name: Verify private deal revisions and reviewer revocation
+        working-directory: plotlot
+        run: uv run --no-sync pytest -qs tests/security/test_deal_decision_revisions.py
       - name: Verify scoped immutable R5 results on disposable PostgreSQL
         run: |
           docker pull "$(node --input-type=module -e 'import { image } from "./packages/data/verification/owned-postgres.mjs"; process.stdout.write(image)')"
@@ -111,3 +120,8 @@ jobs:
           pnpm verify:runner
       - name: Verify real host to engine execution and restart
         run: pnpm verify:host-engine
+      - name: Install Chromium for the signed recovery journey
+        working-directory: plotlot/frontend
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Verify existing frontend recovers the stored revision after host restart
+        run: pnpm verify:authorized-journey

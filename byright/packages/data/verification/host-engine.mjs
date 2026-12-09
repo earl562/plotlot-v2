@@ -1,24 +1,10 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
-import { Pool } from "pg"
-import { migrateCandidateScreenStore } from "@byright/data/candidate-screen-store"
-import { withOwnedPostgres } from "./owned-postgres.mjs"
+import { withRestrictedEngine } from "./owned-host-engine.mjs"
 
 const hostRoot = fileURLToPath(new URL("../../../../plotlot/", import.meta.url))
-await withOwnedPostgres(async (config) => {
-  const password = randomBytes(32).toString("hex")
-  const admin = new Pool(config)
-  try {
-    await migrateCandidateScreenStore(admin)
-    await admin.query(
-      `CREATE ROLE r8_host_engine LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${password}' IN ROLE byright_engine`,
-    )
-  } finally {
-    await admin.end()
-  }
-  const dsn = `postgresql://r8_host_engine:${password}@127.0.0.1:${config.port}/byright_verify`
+await withRestrictedEngine(async (dsn) => {
   const child = spawnSync(
     hostRoot + ".venv/bin/python",
     ["-m", "pytest", "-qs", "tests/security/identity_screen_composition.py"],

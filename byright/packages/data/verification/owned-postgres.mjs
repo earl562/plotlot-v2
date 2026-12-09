@@ -193,6 +193,7 @@ export async function withOwnedPostgres(action) {
         run(["volume", "ls", "-q", "--filter", `label=${label}=${owner}`]) === "",
         "Owned volume remains",
       )
+      console.log(`Cleanup confirmed: no engine container or volume with ${label}=${owner}`)
     } finally {
       process.off("SIGINT", interrupt)
       process.off("SIGTERM", interrupt)
