@@ -15,6 +15,7 @@ land comps so structures don't inflate land $/acre.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import datetime, timedelta, timezone
@@ -468,8 +469,14 @@ async def find_comparables(
     land_comps: list[ComparableSale] = []
     unit_comps: list[ComparableSale] = []
     land_recent_flags: list[bool] = []
+    seen_features: set[str] = set()
 
     for feat in features:
+        # Identical GIS rows can recur across pages; never give a replay extra weight.
+        feature_key = json.dumps(feat, sort_keys=True, separators=(",", ":"))
+        if feature_key in seen_features:
+            continue
+        seen_features.add(feature_key)
         attrs = feat.get("attributes", {})
         price = safe_float(attrs.get(price_field))
         if not _is_arms_length(price):
@@ -480,11 +487,11 @@ async def find_comparables(
             continue
 
         latlng = _feature_latlng(feat.get("geometry", {}))
-        distance = 0.0
-        if latlng:
-            distance = _haversine_miles(subject.lat, subject.lng, latlng[0], latlng[1])
-            if distance > radius_miles:
-                continue
+        if not latlng or not (-90 <= latlng[0] <= 90 and -180 <= latlng[1] <= 180):
+            continue
+        distance = _haversine_miles(subject.lat, subject.lng, latlng[0], latlng[1])
+        if distance > radius_miles:
+            continue
 
         address = str(attrs.get(addr_field, "")) if addr_field else ""
         zoning = str(attrs.get(zone_field, "")) if zone_field else ""

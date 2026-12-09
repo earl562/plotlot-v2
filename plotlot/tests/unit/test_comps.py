@@ -196,6 +196,43 @@ class TestCompAnalysis:
 # ---------------------------------------------------------------------------
 
 
+async def test_replayed_gis_row_does_not_displace_a_distinct_candidate():
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    date = datetime.now(timezone.utc).date().isoformat()
+    first = {
+        "attributes": {"SALE_DATE": date, "PRICE": 100000},
+        "geometry": {"x": -80.1, "y": 26.1},
+    }
+    second = {
+        "attributes": {"SALE_DATE": date, "PRICE": 130000},
+        "geometry": {"x": -80.11, "y": 26.1},
+    }
+    subject = PropertyRecord(county="Broward", lat=26.1, lng=-80.1)
+    with (
+        patch(
+            "plotlot.pipeline.comps_sources.resolve_sales_dataset",
+            new=AsyncMock(return_value=("fixture", ["SALE_DATE", "PRICE"])),
+        ),
+        patch(
+            "plotlot.pipeline.comps._query_nearby_sales",
+            new=AsyncMock(
+                return_value=[
+                    {"attributes": {"SALE_DATE": date, "PRICE": 999999}},
+                    first,
+                    dict(reversed(first.items())),
+                    second,
+                ]
+            ),
+        ),
+    ):
+        result = await find_comparables(subject, max_comps=2)
+    assert [sale.sale_price for sale in result.comparables] == [100000, 130000]
+
+
 class TestSanDiegoCompTuning:
     async def test_ca_search_radius_widens_to_5mi(self):
         """A CA subject widens the comp search radius from the 3mi default to 5mi."""

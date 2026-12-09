@@ -26,7 +26,7 @@ on:
       - 'plotlot/tests/unit/test_screening_stream_disclosure.py'
       - 'plotlot/tests/unit/test_mcp_api.py'
       - 'plotlot/tests/unit/test_mcp_server.py'
-      - 'plotlot/tests/unit/test_comps_rentcast.py'
+      - 'plotlot/tests/unit/test_comps*.py'
       - 'plotlot/tests/unit/test_ci_eval_gate.py'
       - 'plotlot/tests/unit/test_eval_flow.py'
       - 'plotlot/tests/unit/test_identity_frontend_contract.py'
@@ -119,7 +119,7 @@ jobs:
         working-directory: plotlot
         run: |
           uv run --no-sync pytest -q tests/unit/test_core_decision_tools.py tests/unit/test_chat_analyze_property.py tests/unit/test_chat_decision_privacy.py tests/unit/test_screening_stream_disclosure.py tests/unit/test_mcp_api.py
-          uv run --no-sync pytest -q tests/unit/test_mcp_server.py tests/unit/test_comps_rentcast.py
+          uv run --no-sync pytest -q tests/unit/test_mcp_server.py tests/unit/test_comps*.py
       - name: Verify authenticated workspace admission on migrated PostgreSQL
         working-directory: plotlot
         run: |
