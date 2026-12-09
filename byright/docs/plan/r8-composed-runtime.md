@@ -15,6 +15,8 @@ The compiled engine lives at the host's fixed path, `/app/byright/packages/workf
 
 ## What the packaged run found
 
+December 8 infrastructure recheck: worktree-built image `sha256:6b7d222b5c5b76887bc65889b36c0bbd5e0be9efcc66edc0f06a3739e8d91340` passed the packaged verifier. An unauthorized request returned 401. Initial signed request: 3,208 ms; read and idempotent retry after API restart: 1,431 ms. Direct engine read found exactly one revision with digest `fb836cb61973daf7a25fc2dc9f9ef060e40865bf15b4e96e9d10fbcf2258216c`, live lookup disabled/not attempted, unpriced. All invocation-owned containers and network were removed. Timings are a single local synthetic observation, not a benchmark. This is image-specific evidence, separate from the browser run and not a hosted CI result.
+
 The legacy Python-only image could not locate Node or the engine. The first composed build fixed that but a real signed HTTP request still returned 500: PlotLot's remote JWKS decoder treated every key member as a string. A valid RSA public key can contain `key_ops: ["verify"]`. Earlier tests injected a decoded JWKS, bypassing that HTTP decoding path.
 
 The host now validates the public RS256 fields, checks operation/use and algorithm where specified, rejects ambiguous key IDs and private RSA material, and bounds the decoded response size. Invalid/unavailable key responses cannot grant access. Independent review found a second issue: a 1024-bit key produced only a library warning. The selected verification key must now be at least 2048 bits. Unknown-key refresh remains; this change does **not** implement a TTL for known-key revocation.
