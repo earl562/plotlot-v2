@@ -724,6 +724,7 @@ class ComparableSale:
     price_per_acre: float = 0.0
     price_per_unit: float | None = None
     adjustments: dict[str, float] = field(default_factory=dict)
+    parcel_folio: str | None = None
 
 
 @dataclass

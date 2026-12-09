@@ -359,6 +359,34 @@ async def _query_nearby_sales(
 # ---------------------------------------------------------------------------
 
 
+def _valid_mdc_folio(value: str) -> bool:
+    return len(value) == 13 and value.isascii() and value.isdigit()
+
+
+def _independent_mdc_features(features: list[dict[str, Any]], subject_folio: str) -> list[dict[str, Any]]:
+    """PaGISView is a latest-sale parcel layer, not a transaction history.
+
+    An identical parcel replay is one observation. If rows disagree after
+    removing row identity, neither is suitable for unattended comp selection.
+    """
+    by_folio: dict[str, dict[str, Any]] = {}
+    conflicted: set[str] = set()
+    for feat in features:
+        attrs = feat.get("attributes", {})
+        folio = str(attrs.get("FOLIO") or "").replace("-", "").strip()
+        if not _valid_mdc_folio(folio) or folio == subject_folio or folio in conflicted:
+            continue
+        normalized = {**attrs, "FOLIO": folio}
+        normalized.pop("OBJECTID", None)
+        row = {"attributes": normalized, "geometry": feat.get("geometry", {})}
+        if folio in by_folio and by_folio[folio] != row:
+            conflicted.add(folio)
+            del by_folio[folio]
+        else:
+            by_folio[folio] = row
+    return list(by_folio.values())
+
+
 def _score_confidence(land_count: int, fraction_recent_6mo: float) -> float:
     """Confidence from land-comp count and recency (see comping methodology)."""
     if land_count >= 5:
@@ -438,6 +466,15 @@ async def find_comparables(
         return result
 
     layer_url, fields = sales_info
+    # In this county a parcel's 13-digit folio, not proximity, identifies it.
+    enforce_mdc_folio = (
+        state.upper() == "FL"
+        and subject.county.strip().lower().removesuffix(" county") in {"miami-dade", "miami dade"}
+    )
+    subject_folio = subject.folio.replace("-", "").strip() if enforce_mdc_folio else ""
+    if enforce_mdc_folio and ("FOLIO" not in fields or not _valid_mdc_folio(subject_folio)):
+        result.notes = ["Parcel folios are required to identify independent Miami-Dade sales"]
+        return result
     logger.info("Found sales dataset: %s (%d fields)", layer_url, len(fields))
 
     price_field = _find_field(fields, _PRICE_FIELDS)
@@ -467,6 +504,8 @@ async def find_comparables(
         return result
 
     logger.info("Found %d nearby sale features", len(features))
+    if enforce_mdc_folio:
+        features = _independent_mdc_features(features, subject_folio)
 
     land_comps: list[ComparableSale] = []
     unit_comps: list[ComparableSale] = []
@@ -522,6 +561,7 @@ async def find_comparables(
                     zoning_code=zoning,
                     distance_miles=round(distance, 2),
                     price_per_unit=round(ppu, 2) if ppu is not None else None,
+                    parcel_folio=attrs["FOLIO"] if enforce_mdc_folio else None,
                 )
             )
             continue
@@ -544,6 +584,7 @@ async def find_comparables(
                 zoning_code=zoning,
                 distance_miles=round(distance, 2),
                 price_per_acre=round(ppa, 2),
+                parcel_folio=attrs["FOLIO"] if enforce_mdc_folio else None,
             )
         )
 
