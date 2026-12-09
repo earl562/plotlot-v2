@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     # RentCast — keyed comparable-sales API (fallback comps where no open GIS
     # sales layer exists, e.g. San Diego). Free tier ~50 req/mo.
     rentcast_api_key: str = ""
+    rentcast_enabled: bool = False
 
     # Sentry
     sentry_dsn: str = ""

@@ -35,8 +35,8 @@ _DEFAULT_UNIT_SQFT = 1000  # representative finished-unit size for the AVM
 
 
 def rentcast_configured() -> bool:
-    """True when a RentCast API key is available."""
-    return bool(getattr(settings, "rentcast_api_key", "") or "")
+    """A stored key alone does not authorize sending parcel queries."""
+    return settings.rentcast_enabled and bool(settings.rentcast_api_key)
 
 
 def _percentiles(values: list[float]) -> tuple[float, float, float]:
