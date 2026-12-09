@@ -30,7 +30,8 @@ FRONTEND = ROOT / "frontend"
 
 def browser_phase(output: str) -> str:
     # Never echo subprocess text: assertion diagnostics can contain credentials.
-    allowed = {"navigate", "write", "validate-receipt", "reload", "viewer", "tenant-switch"}
+    allowed = {"navigate", "write", "validate-receipt", "reload", "viewer",
+               "viewer-permissions-confirmed", "viewer-receipt-confirmed", "tenant-switch"}
     for line in reversed(output.splitlines()):
         marker = line.strip().removeprefix("journey-phase:")
         if line.strip().startswith("journey-phase:") and marker in allowed:

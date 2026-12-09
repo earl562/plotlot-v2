@@ -51,12 +51,20 @@ test("signed browser starts one actual host identity revision and reads the same
   expect(posts).toBe(1);
   await sign(context, "tenant_a_viewer");
   console.log("journey-phase:viewer");
-  const viewerRead = page.waitForResponse(
-    (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
-  );
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  const viewerResult = await viewerRead;
+  const [viewerResult] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/identity-screen"),
+    ),
+    page.waitForResponse((r) => new URL(r.url()).pathname === "/api/analyses").then(async (r) => {
+      expect(r.status()).toBe(200);
+      expect((await r.json()).can_start_identity).toBe(false);
+      console.log("journey-phase:viewer-permissions-confirmed");
+    }),
+    page.evaluate(() => window.dispatchEvent(new Event("focus"))),
+  ]);
+  expect(viewerResult.status()).toBe(200);
   expect(parseReceipt(await viewerResult.json(), analysis, viewerResult.status())).toEqual(receipt);
+  console.log("journey-phase:viewer-receipt-confirmed");
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
   await expect(page.getByRole("button", { name: "Start identity screen" })).toHaveCount(0);
   await sign(context, "tenant_b_analyst");
