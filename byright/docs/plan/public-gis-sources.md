@@ -1,0 +1,19 @@
+# Official public GIS for the first five counties
+
+Use county or municipal GIS for parcel geometry, administrative boundaries and mapped constraints. Match by the issuing authority's parcel ID, preserve the coordinate reference system and units, and record the publisher, layer, source date, retrieval date, digest and permitted use. Join the entire parcel to the applicable boundary; a postal city, a centroid or an address prefix cannot resolve a split or ambiguous parcel. Unresolved planning authority withholds only the conclusions that depend on it. Confirm zoning rules and setbacks against the effective ordinance, not a map label.
+
+| County | Official starting point | Product access decision |
+| --- | --- | --- |
+| Miami-Dade | [County GIS Data Service](https://www.miamidade.gov/global/service.page?Mduid_service=ser1468850841882434) and [parcel polygons keyed by folio](https://gisweb.miamidade.gov/arcgis/rest/services/LandManagement/MD_ZoningLandManagementData/MapServer/3) | Prefer a permitted download. The [Miami Gardens checkpoint](miami-gardens-candidate.md) illustrates the mailing-city discrepancy; not approved underwriting. |
+| Broward | [County GeoHub via Urban Planning](https://www.broward.org/Planning) | Use city boundaries to identify the planning authority. County planning distinguishes its service district from the cities. Verify terms for the particular parcel layer; no fee-based acquisition. |
+| Palm Beach | [County GIS catalog and municipal portals](https://discover.pbc.gov/oti/cwgis/pages/data-catalog.aspx) | Follow the catalog to West Palm Beach for city-specific zoning. Do not substitute unincorporated county standards. |
+| Mecklenburg | [Open Mapping reuse policy](https://maps.mecklenburgcountync.gov/openmapping/) and [download catalog](https://maps.mecklenburgcountync.gov/openmapping/data.html) | Download and host approved copies. No commercial runtime queries to county live services. The legacy provider names a Charlotte-hosted service: do not qualify it as an alternative without separate rights and authority verification. |
+| Gaston | [County GIS and Data Download](https://gis.gastoncountync.gov/) | Verify the parcel and jurisdiction layers and their reuse terms; use Gastonia's applicable planning records for city parcels. Do not infer licensed coverage from a searchable map. |
+
+## First download and offline replay
+
+On December 8, 2026 (US Eastern), the Mecklenburg catalog's **Mecklenburg County Jurisdictions** entry pointed to the [Administrative GeoPackage archive](https://maps.mecklenburgcountync.gov/opendata/Administrative.zip). The 12,301,937-byte archive had SHA-256 `276d95d5d873c7c1de052dd4917a670d0111565380973996d75fe00ba1b7a392`; its advertised HTTP modification time was December 7, not a legal effective date. The contained `Administrative.gpkg` hashed to `50c6fabd3751b9251d663c362e2eb6d469d7ee3a7f5e391730a83cffa61f9b00`. The GeoPackage registered `Jurisdictions.shape` as MULTIPOLYGON, SRS 2264. An offline read of the retained archive returned 122 features, nine distinct names including Charlotte, and no null geometries. A row count is not a geometry accuracy check. Source: Mecklenburg County GIS.
+
+The archive is in private, ignored development evidence, not shipped in Git. The [parcel boundary download](https://maps.mecklenburgcountync.gov/opendata/ParcelBoundary.zip) responded to a metadata-only request; no parcel or ownership file was imported in this check. Next: a separately versioned parcel snapshot, a known parcel/jurisdiction join and an ambiguous-boundary negative case before product activation.
+
+GIS identifies subjects and potential comparables. Verify closed-sale dates, consideration, arm's-length status and characteristics at sale from permitted transaction and product evidence before using a comp. Tax assessments, asking prices and GIS observations alone do not support a purchase price.
