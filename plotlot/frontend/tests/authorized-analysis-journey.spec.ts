@@ -18,6 +18,7 @@ test.afterAll(async () => {
 test.beforeEach(() => {
   Object.assign(host.state, {
     recorded: false,
+    packetApproved: false,
     revoked: false,
     mode: "normal",
     reads: 0,
@@ -28,6 +29,19 @@ const localTree = (page: Page) =>
   page.evaluate(() =>
     ["plotlot_workspaces", "plotlot_sites", "plotlot_projects"].map((k) => localStorage.getItem(k)),
   );
+test("viewer reads packet review without receiving a released price", async ({context, page}) => {
+  host.state.recorded = true;
+  await sign(context, "tenant_a_viewer");
+  await page.goto(analysisPath);
+  const check = page.getByRole("button", {name: "Check comp review"});
+  await check.click();
+  await expect(page.getByText("Comp packet recorded. Approval is pending; no acquisition price has been released.")).toBeVisible();
+  host.state.packetApproved = true;
+  await check.click();
+  await expect(page.getByText("Comp packet approved. No acquisition price has been released.")).toBeVisible();
+  await expect(page.getByText("Unpriced · Release blocked")).toBeVisible();
+  expect(host.state.posts).toEqual([]);
+});
 test("sidebar to admitted workspace, explicit start and immutable refresh; old access clears", async ({
   context,
   page,

@@ -25,6 +25,7 @@ export async function startControlledHost() {
     mode: "normal" as FixtureMode,
     revoked: false,
     recorded: false,
+    packetApproved: false,
     posts: [] as string[],
     reads: 0,
   };
@@ -75,6 +76,11 @@ export async function startControlledHost() {
           can_start_identity: start,
         });
       }
+      if (req.method === "GET" && url.pathname === `/api/v1/analyses/${ids.analysis}/deal-decisions`)
+        return reply(200, { analysis_id: ids.analysis, run_id: "engrun_" + ids.analysis,
+          revision: state.packetApproved ? 3 : 2, parent_sha256: fingerprint,
+          revision_sha256: "a".repeat(64), packet_sha256: "b".repeat(64),
+          stage: state.packetApproved ? "packet-approved" : "packet-recorded", release_status: "blocked" });
       if (url.pathname !== `/api/v1/analyses/${ids.analysis}/identity-screen`)
         return reply(404, {});
       if (req.method === "POST") {
