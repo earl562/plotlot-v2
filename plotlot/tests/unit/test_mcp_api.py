@@ -48,6 +48,44 @@ class FakeSession:
 
 
 @pytest.mark.asyncio
+async def test_mounted_decision_tools_withhold_private_valuation_even_for_owner(
+    client, monkeypatch
+):
+    from tests.unit.test_core_decision_tools import _report
+
+    record = _report("Parcel A", max_land_price=918273645)
+    record.development_signals = {"private": ["owner-SYNTHETIC-PRIVATE", 918273645]}
+    record.warnings = ["Notes: residual 918273645"]
+    monkeypatch.setattr(
+        "plotlot.pipeline.analyze.analyze_property_deep", AsyncMock(return_value=record)
+    )
+    monkeypatch.setattr(
+        "plotlot.pipeline.analyze.analyze_property_full", AsyncMock(return_value=record)
+    )
+    for tool, args in [
+        ("analyze_property", {"address": "Parcel A", "is_clean": True}),
+        ("screen_properties", {"addresses": ["Parcel A"]}),
+    ]:
+        response = await client.post(
+            "/api/v1/mcp/tools/call",
+            json={
+                "name": tool,
+                "arguments": args,
+                "context": {"workspace_id": "ws_test", "run_id": "run_mcp_1"},
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "ok" and body["result"]["valuation"] == {
+            "status": "withheld",
+            "reason": "no-released-revision",
+        }
+        assert "918273645" not in response.text and "owner-SYNTHETIC-PRIVATE" not in response.text
+        row = body["result"] if tool == "analyze_property" else body["result"]["qualified"][0]
+        assert row["county"] == "Mecklenburg" and row["lot_size_sqft"] == 10000
+
+
+@pytest.mark.asyncio
 async def test_mcp_tools_list_includes_core_tools(client):
     resp = await client.get("/api/v1/mcp/tools/list")
     assert resp.status_code == 200
