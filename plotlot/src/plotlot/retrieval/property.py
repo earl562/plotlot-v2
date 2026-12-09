@@ -225,19 +225,16 @@ def _score_address_match(candidate: str, target: str) -> tuple[int, int, int, in
     return (exact, same_number, same_suffix, overlap)
 
 
-def _select_best_address_feature(features: list[dict], target_street: str) -> dict:
+def _select_best_address_feature(features: list[dict], target_street: str) -> dict | None:
     """Choose the best parcel feature for the requested address.
 
     Miami-Dade can return multiple rows for broad LIKE queries. Prefer an exact
     normalized address match over a nearby same-number parcel.
     """
-    return max(
-        features,
-        key=lambda feature: _score_address_match(
-            str(feature.get("attributes", {}).get("TRUE_SITE_ADDR") or ""),
-            target_street,
-        ),
-    )
+    matches = [feature for feature in features if target_street and
+               _normalize_address(str(feature.get("attributes", {}).get("TRUE_SITE_ADDR") or ""))
+               == target_street]
+    return matches[0] if len(matches) == 1 else None
 
 
 async def _query_arcgis(
@@ -364,6 +361,9 @@ async def _lookup_miami_dade(
             return None
 
         best_feature = _select_best_address_feature(features, street)
+        if best_feature is None:
+            span.set_outputs({"error": "no_unique_exact_address"})
+            return None
         attrs = best_feature.get("attributes", {})
         geom = best_feature.get("geometry", {})
 

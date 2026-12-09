@@ -161,6 +161,25 @@ class TestLookupProperty:
         assert best["attributes"]["TRUE_OWNER1"] == "CORRECT OWNER"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("addresses", [
+        ["171 NE 209 ST"],
+        ["171 NE 209 TER", "171 NE 209 TER"],
+    ])
+    async def test_miami_dade_ambiguous_fallback_never_queries_zoning(self, addresses):
+        features = [{"attributes": {"TRUE_SITE_ADDR": address, "FOLIO": str(index)}}
+                    for index, address in enumerate(addresses)]
+        with (
+            patch("plotlot.retrieval.property._query_arcgis", new_callable=AsyncMock,
+                  side_effect=[[], features]) as parcels,
+            patch("plotlot.retrieval.property._spatial_query_zoning", new_callable=AsyncMock) as zoning,
+        ):
+            result = await lookup_property("171 NE 209th Ter, Miami, FL", "Miami-Dade",
+                                           lat=25.968, lng=-80.199, state="FL")
+        assert result is None
+        assert parcels.await_count == 2
+        zoning.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_broward_success(self):
         property_features = [
             {
