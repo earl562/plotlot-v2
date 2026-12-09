@@ -21,6 +21,7 @@ on:
       - 'plotlot/tests/unit/test_identity_runner.py'
       - 'plotlot/tests/unit/test_observability.py'
       - 'plotlot/tests/unit/test_core_decision_tools.py'
+      - 'plotlot/tests/unit/test_tools_api.py'
       - 'plotlot/tests/unit/test_chat_analyze_property.py'
       - 'plotlot/tests/unit/test_chat_decision_privacy.py'
       - 'plotlot/tests/unit/test_screening_stream_disclosure.py'
@@ -118,6 +119,7 @@ jobs:
       - name: Verify analysis tool responses and chat disclosure boundaries
         working-directory: plotlot
         run: |
+          uv run --no-sync pytest -q tests/unit/test_tools_api.py
           uv run --no-sync pytest -q tests/unit/test_core_decision_tools.py tests/unit/test_chat_analyze_property.py tests/unit/test_chat_decision_privacy.py tests/unit/test_screening_stream_disclosure.py tests/unit/test_mcp_api.py
           uv run --no-sync pytest -q tests/unit/test_mcp_server.py tests/unit/test_comps*.py
       - name: Verify authenticated workspace admission on migrated PostgreSQL
