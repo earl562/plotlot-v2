@@ -2,6 +2,10 @@
 
 ## Current build order — infrastructure first
 
+Hosted checkpoint for `572b7fd`: [GitHub job 147929673390](https://github.com/earl562/plotlot-v2/actions/runs/48194217997/job/147929673390) **failed**. Before the failure it verified all 32 registered decision cases and the private engine's restart/read of revision 1 (unpriced, release blocked). The browser fixture process exited while waiting for its local signing-key endpoint, before any browser recovery claim could be tested. Owned database cleanup was confirmed. Do not use local browser success or the passing preview to mark this hosted check green; require the corrected fixture to complete the signed browser journey on GitHub.
+
+Clean-checkout discrepancy: of seven inputs required by the private frontend staging helper at that commit, six exist in Git; `plotlot/frontend/next-env.d.ts` is explicitly ignored. Staging copies all seven before the signing-key endpoint starts. A developer checkout containing the generated file is therefore not an adequate baseline for this repair. Verify the original failure and candidate startup from tracked inputs, with no developer cache or copied credentials.
+
 The active contract is `docs/goals/plotlot-land-deal-evaluation.goal.md`. Earlier dated entries below are historical. Keep comps and defensible acquisition ranges as first-release acceptance requirements, but defer county expansion, new reviewer screens and investor pricing features until the foundation is demonstrated.
 
 1. Verify the existing PlotLot entry point through signed identity, scoped workspace admission, the private runner and isolated databases. Require same-result recovery after restart, bounded waits and no disclosure on expired or revoked access.

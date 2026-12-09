@@ -8,7 +8,6 @@ const appInputs = [
   "public",
   "package.json",
   "next.config.ts",
-  "next-env.d.ts",
   "postcss.config.mjs",
   "tsconfig.json",
 ];

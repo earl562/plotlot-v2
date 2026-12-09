@@ -102,6 +102,7 @@ jobs:
         working-directory: plotlot/frontend
         run: |
           npm ci
+          node --test tests/task8-private-runtime.test.mjs
           npx --no-install tsc --noEmit --incremental false
           npm run test:ui
       - name: Verify structured trace formatting
