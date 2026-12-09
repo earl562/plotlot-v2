@@ -349,75 +349,27 @@ async def test_chat_streams_response(client):
 
 
 @pytest.mark.asyncio
-async def test_chat_source_query_echoes_verified_citation_without_calling_llm(client):
-    """A 'what's the source?' follow-up is answered DETERMINISTICALLY.
-
-    The NIM narrator fabricated '§131.0445(a)' (borrowed from the FAR field's
-    conflict citation). With an active grounded analysis, the handler must echo the
-    VERIFIED driver's exact citation + section and never call the model — so the
-    high-stakes citation cannot be altered.
-    """
+async def test_chat_does_not_echo_unversioned_cached_citation_or_offer(client):
     from plotlot.api.chat import _sessions
 
-    _sessions._conversations.clear()
-    _sessions._last_access.clear()
-
-    session_id = "trust-source-echo"
-    _sessions.set_analysis(
-        session_id,
-        {
-            "status": "success",
-            "zoning_code": "RM-3-7",
-            "lot_size_sqft": 6471,
-            "by_right": {
-                "max_units": 6,
-                "governing_constraint": "min_lot_area_per_unit_sqft",
-                "verification": "verified",
-                "offer_is_provisional": False,
-                "verified_drivers": [
-                    {
-                        "field": "min_lot_area_per_unit_sqft",
-                        "label": "Min lot area per unit (sqft)",
-                        "status": "verified",
-                        "source_value": 1000.0,
-                        "citation": "RM-3-7 permits a maximum density of 1 dwelling "
-                        "unit for each 1,000 square feet of lot area",
-                        "section": "Art.01 Div.04",
-                    },
-                    {
-                        "field": "far",
-                        "label": "Floor area ratio",
-                        "status": "conflict",
-                        "source_value": 4.0,
-                        "citation": "…[See Section 131.0445(a)] applies Max floor area ratio…",
-                        "section": "Art.01 Div.04",
-                    },
-                ],
-            },
-            "valuation": {"adv_source": "regional_default"},
+    sid = "trust-source-echo"
+    _sessions._analysis[sid] = {
+        "status": "success",
+        "by_right": {
+            "max_units": 6,
+            "verified_drivers": [{"status": "verified", "citation": "stale 874321987"}],
         },
+        "valuation": {"max_land_price_residual": 874321989},
+    }
+    mock = AsyncMock(
+        return_value={"content": "No supporting source was supplied.", "tool_calls": []}
     )
-
-    # call_llm raising proves the deterministic path bypasses the model entirely.
-    with patch(
-        "plotlot.api.chat.call_llm",
-        new_callable=AsyncMock,
-        side_effect=AssertionError("LLM must not be called for a deterministic source echo"),
-    ):
+    with patch("plotlot.api.chat.call_llm", mock):
         resp = await client.post(
-            "/api/v1/chat",
-            json={
-                "message": "Can I trust that unit count — what's the source?",
-                "session_id": session_id,
-            },
+            "/api/v1/chat", json={"session_id": sid, "message": "What is the source?"}
         )
-
-    assert resp.status_code == 200
-    body = resp.text
-    assert "1,000 square feet of lot area" in body  # verbatim ordinance sentence
-    assert "Art.01 Div.04" in body  # the verified driver's real section
-    assert "VERIFIED" in body
-    assert "131.0445" not in body  # never the fabricated / borrowed section
+    assert resp.status_code == 200 and "No supporting source" in resp.text
+    assert "87432198" not in str(mock.await_args) and "87432198" not in resp.text
 
 
 @pytest.mark.asyncio

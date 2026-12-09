@@ -42,7 +42,7 @@ from plotlot.core.types import (
     ZoningReport,
 )
 from plotlot.harness.tool_registry import tool_exists
-from plotlot.pipeline.screening import BatchScreeningResult, ScreeningResult
+from plotlot.land_use import ToolContext
 
 
 @pytest.fixture(autouse=True)
@@ -804,68 +804,57 @@ def test_grounded_payload_omits_coastal_when_not_applicable():
 # ---------------------------------------------------------------------------
 
 
+def _chat_context():
+    return ToolContext(workspace_id="test", actor_user_id="analyst", run_id="test-run")
+
+
 @pytest.mark.asyncio
 async def test_screen_requires_addresses():
-    out = json.loads(await _execute_screen_properties({"addresses": []}))
+    out = json.loads(await _execute_screen_properties({"addresses": []}, _chat_context()))
     assert out["status"] == "error"
 
 
 @pytest.mark.asyncio
-async def test_screen_ranks_qualified_and_grounds(monkeypatch):
-    batch = BatchScreeningResult(
-        qualified=[
-            ScreeningResult(
-                address="1233 Hueneme St",
-                status="qualified",
-                score=980_000.0,
-                max_units=6,
-                max_land_price=980_000.0,
-                zoning_district="RM-3-7",
-                county="San Diego",
-                state="CA",
-            ),
-        ],
-        rejected=[
-            ScreeningResult(
-                address="1 Nowhere Rd",
-                status="rejected",
-                reasons=["below min_units"],
-            ),
-        ],
-        errors=[],
-        total=2,
-        qualified_count=1,
-    )
+async def test_screen_qualifies_on_facts_in_input_order_without_price_or_rank(monkeypatch):
+    async def report_for(address, *, with_comps):
+        assert not with_comps
+        report = _hueneme_report()
+        report.pro_forma.max_land_price = 874321987 if address == "Z Street" else 874321988
+        report.warnings = ["Rank 1; 874321989"]
+        return report
 
-    async def _fake_screen(addresses, buy_box, analyze_fn, **kwargs):
-        return batch
-
-    monkeypatch.setattr("plotlot.pipeline.screening.screen_addresses", _fake_screen)
+    monkeypatch.setattr("plotlot.pipeline.analyze.analyze_property_full", report_for)
     out = json.loads(
         await _execute_screen_properties(
-            {"addresses": ["1233 Hueneme St", "1 Nowhere Rd"], "states": ["CA"], "min_units": 4}
+            {"addresses": ["Z Street", "A Street"], "states": ["CA"], "min_units": 4},
+            _chat_context(),
         )
     )
-    assert out["status"] == "success"
-    assert out["qualified_count"] == 1
-    assert out["qualified"][0]["address"] == "1233 Hueneme St"
-    assert out["qualified"][0]["max_units"] == 6
-    assert out["rejected_count"] == 1
-    assert "grounding_note" in out
+    assert out["order"] == "input-order"
+    assert [r["address"] for r in out["qualified"]] == ["Z Street", "A Street"]
+    assert all(r["max_units"] == 6 for r in out["qualified"])
+    assert out["valuation"]["status"] == "withheld"
+    assert "87432198" not in json.dumps(out)
+    blocked = json.loads(
+        await _execute_screen_properties(
+            {"addresses": ["Z Street"], "min_residual": 874321988}, _chat_context()
+        )
+    )
+    assert blocked["status"] == "error" and "qualified" not in blocked
 
 
 @pytest.mark.asyncio
 async def test_screen_caps_batch_size(monkeypatch):
-    seen: dict = {}
+    from unittest.mock import AsyncMock
 
-    async def _fake_screen(addresses, buy_box, analyze_fn, **kwargs):
-        seen["n"] = len(addresses)
-        return BatchScreeningResult(total=len(addresses))
-
-    monkeypatch.setattr("plotlot.pipeline.screening.screen_addresses", _fake_screen)
-    many = [f"{i} Main St" for i in range(50)]
-    await _execute_screen_properties({"addresses": many})
-    assert seen["n"] == 20  # capped at _MAX_SCREEN_ADDRESSES
+    analyze = AsyncMock(return_value=None)
+    monkeypatch.setattr("plotlot.pipeline.analyze.analyze_property_full", analyze)
+    result = json.loads(
+        await _execute_screen_properties(
+            {"addresses": [f"{i} Main St" for i in range(50)]}, _chat_context()
+        )
+    )
+    assert result["screened"] == analyze.await_count == 20
 
 
 def test_screen_tool_is_registered_and_core():
@@ -1181,13 +1170,11 @@ class TestForcedGrounding:
         from unittest.mock import AsyncMock, patch
 
         sid = "test-forced-grounding-cache"
-        cached = {
-            "status": "success",
-            "address": "1233 Hueneme St, San Diego, CA 92110",
-            "by_right": {"max_units": 7},
-        }
-        chat_mod._sessions.set_analysis(sid, cached)
+        chat_mod._sessions.remember_screening(
+            sid, _hueneme_report(), "1233 Hueneme St, San Diego, CA 92110"
+        )
         with patch("plotlot.pipeline.analyze.analyze_property_deep", new=AsyncMock()) as m_deep:
             out = json.loads(await chat_mod._execute_analyze_property("1233 Hueneme St", sid))
         m_deep.assert_not_called()  # cache hit → no re-run
-        assert out["by_right"]["max_units"] == 7
+        assert out["by_right"]["max_units"] == 6
+        assert out["valuation"]["status"] == "withheld"
