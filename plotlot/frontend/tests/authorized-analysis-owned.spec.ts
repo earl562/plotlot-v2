@@ -48,6 +48,14 @@ test("signed browser starts one actual host identity revision and reads the same
   expect(parseReceipt(await recovered.json(), analysis, 200)).toEqual(receipt);
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
   await expect(page.getByText("Unpriced · Release blocked")).toBeVisible();
+  const packetRead = page.waitForResponse(r =>
+    r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/packet-status"));
+  await page.getByRole("button", { name: "Check comp review" }).click();
+  const packetResponse = await packetRead;
+  expect(packetResponse.status()).toBe(404);
+  expect(packetResponse.headers()["content-type"]).toContain("application/json");
+  // The page itself parses the error code before it can display this message.
+  await expect(page.getByText("No comp review is available for this run.")).toBeVisible();
   expect(posts).toBe(1);
   await sign(context, "tenant_a_viewer");
   console.log("journey-phase:viewer");

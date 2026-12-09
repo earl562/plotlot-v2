@@ -48,6 +48,45 @@ function Receipt({ result }: { result: Extract<IdentityScreenResult, { kind: "re
     </div>
   );
 }
+function PacketReview({scope, run, denied}: {
+  scope: AnalysisPath; run: string; denied: (status: number) => void;
+}) {
+  const [label, setLabel] = useState("");
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  async function checkPacket() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLabel("Checking comp review…");
+    try {
+      const query = new URLSearchParams({workspace_id: scope.workspaceId, run_id: run});
+      const res = await fetch(`/api/analyses/${scope.analysisId}/packet-status?${query}`, {
+        cache: "no-store", signal: controller.signal, redirect: "error",
+      });
+      if (controller.signal.aborted) return;
+      if (res.status === 401 || res.status === 403) return denied(res.status);
+      if (res.status === 404) {
+        const unavailable = await res.json();
+        if (controller.signal.aborted) return;
+        if (unavailable?.code !== "not-found") throw new Error();
+        return setLabel("No comp review is available for this run.");
+      }
+      if (!res.ok) throw new Error();
+      const row = await res.json();
+      if (controller.signal.aborted) return;
+      if (row?.release_status !== "blocked" || !Number.isSafeInteger(row.revision) ||
+          row.revision < 2 || !["packet-recorded", "packet-approved"].includes(row.stage)) throw new Error();
+      setLabel(row.stage === "packet-approved"
+        ? "Comp packet approved. No acquisition price has been released."
+        : "Comp packet recorded. Approval is pending; no acquisition price has been released.");
+    } catch {
+      if (!controller.signal.aborted) setLabel("Comp review could not be checked.");
+    }
+  }
+  return <div><button type="button" className={control} onClick={checkPacket}>Check comp review</button>
+    {label && <p>{label}</p>}</div>;
+}
 function Screen({
   scope,
   canStart,
@@ -129,7 +168,10 @@ function Screen({
             {phase === "start" ? "Starting the initial check…" : "Checking for a stored screen…"}
           </p>
         ) : state?.kind === "recorded" ? (
-          <Receipt result={state} />
+          <>
+            <Receipt result={state} />
+            <PacketReview key={state.receipt.run_id} scope={scope} run={state.receipt.run_id} denied={denied} />
+          </>
         ) : state?.kind === "dispatch-uncertain" ? (
           <p>Dispatch is uncertain. Check for the stored screen before taking further action.</p>
         ) : missing ? (

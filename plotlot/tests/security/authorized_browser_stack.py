@@ -96,12 +96,15 @@ def browser(env: dict[str, str], expected: str | None = None) -> BrowserReceipt:
     with process(
         ["npm", "run", "test:e2e:authorized-analyses"], FRONTEND, env, capture=True
     ) as child:
-        output, _ = child.communicate(timeout=105)
+        output, _ = child.communicate(timeout=105 if expected else 150)
         if child.returncode != 0:
             journey = "Read-only browser recovery" if expected else "Initial browser journey"
             # Extract only the numeric source location, never assertion text or payloads.
             spec = "recovery" if expected else "owned"
-            match = re.search(rf"authorized-analysis-{spec}\.spec\.ts:(\d{{1,4}}):\d+", output)
+            match = re.search(
+                rf"(?m)^\s*at [^\n]*?authorized-analysis-{spec}\.spec\.ts:(\d{{1,4}}):\d+",
+                output,
+            )
             line = match.group(1) if match else "unknown"
             raise RuntimeError(
                 f"{journey} failed; last reported phase: {browser_phase(output)}; spec line: {line}"
