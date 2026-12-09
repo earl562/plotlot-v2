@@ -81,6 +81,7 @@ published copies are replaced with logical names. Unimported paths in that plan 
 
 Five targets: Miami-Dade, Broward, Palm Beach (including West Palm Beach), Mecklenburg and Gaston.
 No San Diego activation or RentCast. Nothing here approves live comp evidence, prices or release.
-See the [execution goal](docs/goals/byright-agentic-harness-execution.goal.md),
+For current work, use the [active deal evaluation goal](docs/goals/plotlot-land-deal-evaluation.goal.md),
+[infrastructure-first execution order](docs/plan/infrastructure-first.md),
 [PR repair ownership](docs/plan/pr-delivery-contract.md) and
 [trace acceptance](docs/plan/trace-driven-verification.md).

@@ -20,3 +20,14 @@ the viewer's host read matched the entire approval receipt; the existing page
 received revision 3, displayed approval with release blocked, and submitted no
 new identity screen. Cleanup passed. This exercises review and recovery, not
 independent verification of actual sales or an investor-facing price.
+
+Infrastructure-first checkpoint: the [hosted baseline](https://github.com/earl562/plotlot-v2/actions/runs/48204394198/job/147964615462)
+passed host/engine restart, then failed after the browser reload at the combined
+body-decode/receipt-comparison assertion. That output did not distinguish a
+driver read failure from malformed data or an actual changed receipt. The
+candidate separates those conditions using fixed labels; neither payloads nor
+driver error text are printed. Receipt equality, UI checks, single start and
+restricted-store verification are still required. Local run
+`engrun_93599534-dcfc-41bf-bbc5-5ca1d53f157b` passed the same scenario,
+including restart, zero viewer starts and cleanup. A local pass does not close
+the hosted failure.

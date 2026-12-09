@@ -1,6 +1,29 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Response } from "@playwright/test";
 import { sign } from "./authorized-local-session";
 import { parseReceipt } from "../src/lib/identity-screen-contract";
+
+// Emit only closed phase labels. Driver errors and upstream payloads are private.
+async function recordedReceipt(response: Response, analysis: string) {
+  expect(response.status()).toBe(200);
+  console.log("journey-phase:read-response-body");
+  const bytes = await response.body().catch((error: unknown) => {
+    if (response.request().failure()) console.log("journey-phase:request-failed");
+    else if (error instanceof Error && error.message.includes("No resource with given identifier"))
+      console.log("journey-phase:driver-body-unavailable");
+    throw new Error("Browser response body could not be read");
+  });
+  console.log("journey-phase:check-response-length");
+  expect(bytes.length).toBeGreaterThan(0);
+  expect(bytes.length).toBeLessThanOrEqual(4096);
+  console.log("journey-phase:check-response-type");
+  expect(response.headers()["content-type"]?.split(";")[0].trim().toLowerCase()).toBe("application/json");
+  console.log("journey-phase:decode-response-json");
+  const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  console.log("journey-phase:check-receipt-schema");
+  const receipt = parseReceipt(body, analysis, response.status());
+  if (receipt?.state !== "recorded") throw Error("No valid recorded receipt");
+  return receipt;
+}
 // Only invoked by the explicit real-stack project. This test has no fake host or browser route interceptions.
 test("signed browser starts one actual host identity revision and reads the same receipt after reload", async ({
   context,
@@ -31,12 +54,7 @@ test("signed browser starts one actual host identity revision and reads the same
   console.log("journey-phase:write");
   const saved = await write;
   console.log("journey-phase:validate-receipt");
-  expect(saved.status()).toBe(200);
-  console.log("journey-phase:read-response-body");
-  const body: unknown = await saved.json();
-  console.log("journey-phase:check-receipt-schema");
-  const receipt = parseReceipt(body, analysis, 200);
-  if (receipt?.state !== "recorded") throw Error("No valid recorded receipt");
+  const receipt = await recordedReceipt(saved, analysis);
   expect(receipt.code).toBe("identity-unavailable");
   expect(receipt.pricing_status).toBe("unpriced");
   expect(receipt.release_status).toBe("blocked");
@@ -47,8 +65,9 @@ test("signed browser starts one actual host identity revision and reads the same
   await page.reload();
   console.log("journey-phase:reload");
   const recovered = await read;
-  expect(recovered.status()).toBe(200);
-  expect(parseReceipt(await recovered.json(), analysis, 200)).toEqual(receipt);
+  const reloadedReceipt = await recordedReceipt(recovered, analysis);
+  console.log("journey-phase:compare-reloaded-receipt");
+  expect(reloadedReceipt).toEqual(receipt);
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
   await expect(page.getByText("Unpriced · Release blocked")).toBeVisible();
   const packetRead = page.waitForResponse(r =>
@@ -73,8 +92,7 @@ test("signed browser starts one actual host identity revision and reads the same
     }),
     page.evaluate(() => window.dispatchEvent(new Event("focus"))),
   ]);
-  expect(viewerResult.status()).toBe(200);
-  expect(parseReceipt(await viewerResult.json(), analysis, viewerResult.status())).toEqual(receipt);
+  expect(await recordedReceipt(viewerResult, analysis)).toEqual(receipt);
   console.log("journey-phase:viewer-receipt-confirmed");
   await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
   await expect(page.getByRole("button", { name: "Start identity screen" })).toHaveCount(0);
