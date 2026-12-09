@@ -201,8 +201,7 @@ def _classify_improved(
 ) -> tuple[bool, int]:
     """Classify a sale as improved (has a structure) and return its unit count.
 
-    Returns (is_improved, units). Units defaults to 1 for an improved parcel
-    with no explicit unit count (i.e. a single-family home).
+    Returns (is_improved, units). Zero means no supported unit count.
     """
     units = safe_float(attrs.get(units_field)) if units_field else 0.0
     bldg_area = safe_float(attrs.get(bldg_area_field)) if bldg_area_field else 0.0
@@ -210,7 +209,9 @@ def _classify_improved(
     imprv = safe_float(attrs.get(imprv_field)) if imprv_field else 0.0
 
     is_improved = bldg_area > 0 or year > 1800 or imprv > 0 or units >= 1
-    unit_count = int(units) if units >= 1 else (1 if is_improved else 0)
+    unit_count = (
+        int(units) if math.isfinite(units) and units >= 1 and float(units).is_integer() else 0
+    )
     return is_improved, unit_count
 
 
@@ -510,7 +511,7 @@ async def find_comparables(
 
         if is_improved and has_improvement_signal:
             # Exit comp → ADV per unit (full finished-product sale price / units).
-            ppu = price / units if units > 0 else price
+            ppu = price / units if units > 0 else None
             unit_comps.append(
                 ComparableSale(
                     address=address,
@@ -519,7 +520,7 @@ async def find_comparables(
                     lot_size_sqft=lot_sqft,
                     zoning_code=zoning,
                     distance_miles=round(distance, 2),
-                    price_per_unit=round(ppu, 2),
+                    price_per_unit=round(ppu, 2) if ppu is not None else None,
                 )
             )
             continue

@@ -105,11 +105,11 @@ class TestClassifyImproved:
         assert improved is False
         assert units == 0
 
-    def test_building_area_marks_improved_single_unit(self):
+    def test_building_area_does_not_establish_one_unit(self):
         attrs = {"BLDG": "1800"}
         improved, units = _classify_improved(attrs, None, "BLDG", None, None)
         assert improved is True
-        assert units == 1
+        assert units == 0
 
     def test_explicit_unit_count(self):
         attrs = {"UNITS": "6", "BLDG": "8000"}
