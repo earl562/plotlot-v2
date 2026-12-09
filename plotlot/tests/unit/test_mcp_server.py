@@ -543,8 +543,11 @@ async def test_get_coverage_municipality_fields():
 
 
 async def test_get_comparable_sales_success():
-    comp_result = _FakeCompAnalysis(comparables=[{"sale_price": 210000, "sale_date": "2025-04-03",
-                                                 "adjustments": {"internal": 123456}}])
+    comp_result = _FakeCompAnalysis(
+        comparables=[
+            {"sale_price": 210000, "sale_date": "2025-04-03", "adjustments": {"internal": 123456}}
+        ]
+    )
 
     with patch("plotlot.mcp.server.find_comparables", AsyncMock(return_value=comp_result)):
         result = await get_comparable_sales(37.5, -122.0, county="San Mateo", state="CA")

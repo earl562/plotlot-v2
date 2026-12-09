@@ -22,8 +22,9 @@ def test_miami_dade_improved_sale_without_year_is_not_vacant_land():
 
     fields = list(get_sales_source("FL", "Miami-Dade").fields)
     attrs = {"BUILDING_HEATED_AREA": 1935, "YEAR_BUILT": None}
-    improved, _ = _classify_improved(attrs, None, _find_field(fields, _BLDG_AREA_FIELDS),
-                                     "YEAR_BUILT", None)
+    improved, _ = _classify_improved(
+        attrs, None, _find_field(fields, _BLDG_AREA_FIELDS), "YEAR_BUILT", None
+    )
     assert improved
 
 

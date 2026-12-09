@@ -383,7 +383,14 @@ async def get_comparable_sales(
         }
 
     comp_data = asdict(result)
-    fields = ("address", "sale_price", "sale_date", "lot_size_sqft", "zoning_code", "distance_miles")
+    fields = (
+        "address",
+        "sale_price",
+        "sale_date",
+        "lot_size_sqft",
+        "zoning_code",
+        "distance_miles",
+    )
 
     def candidates(lane: str) -> list[dict]:
         return [{key: row[key] for key in fields if key in row} for row in comp_data.get(lane, [])]

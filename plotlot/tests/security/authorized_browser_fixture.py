@@ -46,8 +46,11 @@ def seed_owned_workspace(db: OwnedDatabase, engine_url: str) -> None:
     db.migrate("head")
     with closing(psycopg2.connect(db.admin_url)) as conn, conn, conn.cursor() as cur:
         cur.execute("INSERT INTO workspaces(id,name) VALUES (%s,'Field office')", (WORKSPACE,))
-        for sub, role in [("tenant-a-analyst", "analyst"), ("tenant-a-viewer", "viewer"),
-                          ("tenant-a-reviewer", "reviewer")]:
+        for sub, role in [
+            ("tenant-a-analyst", "analyst"),
+            ("tenant-a-viewer", "viewer"),
+            ("tenant-a-reviewer", "reviewer"),
+        ]:
             cur.execute(
                 """INSERT INTO workspace_members(id,workspace_id,user_id,role,clerk_organization_id)
                 VALUES (%s,%s,%s,%s,%s)""",

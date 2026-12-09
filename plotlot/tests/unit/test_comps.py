@@ -238,17 +238,28 @@ async def test_miami_dade_subject_sale_cannot_be_its_own_comp():
     from plotlot.core.types import PropertyRecord
     from plotlot.pipeline.comps import find_comparables
 
-    subject = PropertyRecord(county="Miami-Dade", folio="34-1136-003-3330",
-                             lat=25.968, lng=-80.199, lot_size_sqft=7500)
+    subject = PropertyRecord(
+        county="Miami-Dade", folio="34-1136-003-3330", lat=25.968, lng=-80.199, lot_size_sqft=7500
+    )
     today = datetime.now(timezone.utc).date().isoformat()
-    rows = [{
-        "attributes": {"FOLIO": folio, "DATEOFSALE_UTC": today, "PRICE_1": price,
-                       "LOT_SIZE": 7500, "UNIT_COUNT": units},
-        "geometry": {"x": -80.199, "y": 25.968},
-    } for folio, price, units in [
-        ("3411360033330", 900000, 1), ("3411360033330", 790000, 0),
-        (None, 810000, 0), ("3411360033580", 110000, 0),
-    ]]
+    rows = [
+        {
+            "attributes": {
+                "FOLIO": folio,
+                "DATEOFSALE_UTC": today,
+                "PRICE_1": price,
+                "LOT_SIZE": 7500,
+                "UNIT_COUNT": units,
+            },
+            "geometry": {"x": -80.199, "y": 25.968},
+        }
+        for folio, price, units in [
+            ("3411360033330", 900000, 1),
+            ("3411360033330", 790000, 0),
+            (None, 810000, 0),
+            ("3411360033580", 110000, 0),
+        ]
+    ]
     with patch("plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=rows)):
         result = await find_comparables(subject)
     assert [c.sale_price for c in result.comparables] == [110000]
@@ -268,17 +279,30 @@ async def test_miami_dade_duplicate_folios_do_not_inflate_comp_evidence():
     subject = PropertyRecord(county="Miami-Dade", folio="3411360033330", lat=25.968, lng=-80.199)
     today = datetime.now(timezone.utc).date().isoformat()
     rows = [
-        {"geometry": {"x": -80.198, "y": 25.968}, "attributes": {
-            "OBJECTID": i, "FOLIO": folio, "PRICE_1": price, "DATEOFSALE_UTC": today,
-            "UNIT_COUNT": units, "LOT_SIZE": 7500,
-        }}
-        for i, (folio, price, units) in enumerate([
-            ("3411360033580", 125000, 0), ("34-1136-003-3580", 125000, 0),
-            ("3411360033590", 200000, 0), ("3411360033590", 800000, 1),
-        ])
+        {
+            "geometry": {"x": -80.198, "y": 25.968},
+            "attributes": {
+                "OBJECTID": i,
+                "FOLIO": folio,
+                "PRICE_1": price,
+                "DATEOFSALE_UTC": today,
+                "UNIT_COUNT": units,
+                "LOT_SIZE": 7500,
+            },
+        }
+        for i, (folio, price, units) in enumerate(
+            [
+                ("3411360033580", 125000, 0),
+                ("34-1136-003-3580", 125000, 0),
+                ("3411360033590", 200000, 0),
+                ("3411360033590", 800000, 1),
+            ]
+        )
     ]
     for ordering in (rows, rows[::-1]):
-        with patch("plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=ordering)):
+        with patch(
+            "plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=ordering)
+        ):
             result = await find_comparables(subject)
         assert [c.sale_price for c in result.comparables] == [125000]
         assert result.unit_comparables == []

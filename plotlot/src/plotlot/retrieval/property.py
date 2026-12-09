@@ -231,9 +231,15 @@ def _select_best_address_feature(features: list[dict], target_street: str) -> di
     Miami-Dade can return multiple rows for broad LIKE queries. Prefer an exact
     normalized address match over a nearby same-number parcel.
     """
-    matches = [feature for feature in features if target_street and
-               _normalize_address(str(feature.get("attributes", {}).get("TRUE_SITE_ADDR_NO_UNIT") or ""))
-               == target_street]
+    matches = [
+        feature
+        for feature in features
+        if target_street
+        and _normalize_address(
+            str(feature.get("attributes", {}).get("TRUE_SITE_ADDR_NO_UNIT") or "")
+        )
+        == target_street
+    ]
     if len(matches) != 1 or str(matches[0]["attributes"].get("TRUE_SITE_UNIT") or "").strip():
         return None
     return matches[0]
@@ -271,7 +277,8 @@ async def _query_arcgis(
 
         features = data.get("features", [])
         if require_complete and (
-            "error" in data or not isinstance(data.get("features"), list)
+            "error" in data
+            or not isinstance(data.get("features"), list)
             or data.get("exceededTransferLimit", False) is not False
             or (limit is not None and len(features) >= limit)
         ):

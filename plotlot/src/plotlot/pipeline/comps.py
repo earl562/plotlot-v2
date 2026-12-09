@@ -363,7 +363,9 @@ def _valid_mdc_folio(value: str) -> bool:
     return len(value) == 13 and value.isascii() and value.isdigit()
 
 
-def _independent_mdc_features(features: list[dict[str, Any]], subject_folio: str) -> list[dict[str, Any]]:
+def _independent_mdc_features(
+    features: list[dict[str, Any]], subject_folio: str
+) -> list[dict[str, Any]]:
     """PaGISView is a latest-sale parcel layer, not a transaction history.
 
     An identical parcel replay is one observation. If rows disagree after
@@ -467,10 +469,9 @@ async def find_comparables(
 
     layer_url, fields = sales_info
     # In this county a parcel's 13-digit folio, not proximity, identifies it.
-    enforce_mdc_folio = (
-        state.upper() == "FL"
-        and subject.county.strip().lower().removesuffix(" county") in {"miami-dade", "miami dade"}
-    )
+    enforce_mdc_folio = state.upper() == "FL" and subject.county.strip().lower().removesuffix(
+        " county"
+    ) in {"miami-dade", "miami dade"}
     subject_folio = subject.folio.replace("-", "").strip() if enforce_mdc_folio else ""
     if enforce_mdc_folio and ("FOLIO" not in fields or not _valid_mdc_folio(subject_folio)):
         result.notes = ["Parcel folios are required to identify independent Miami-Dade sales"]

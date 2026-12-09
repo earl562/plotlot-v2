@@ -22,10 +22,14 @@ class TestNormalizeAddress:
         import httpx
 
         url = "https://example.invalid/query"
-        response = httpx.Response(200, request=httpx.Request("GET", url), json={
-            "features": [{"attributes": {"TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER"}}],
-            "exceededTransferLimit": True,
-        })
+        response = httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            json={
+                "features": [{"attributes": {"TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER"}}],
+                "exceededTransferLimit": True,
+            },
+        )
         with patch("httpx.AsyncClient.get", new_callable=AsyncMock, return_value=response) as get:
             assert await lookup_property("171 NE 209 TER", "Miami-Dade", state="FL") is None
         assert get.await_count == 1
@@ -106,20 +110,34 @@ class TestLookupProperty:
 
         async def county_get(url, *, params):
             fields = params["outFields"].split(",")
-            if ("TRUE_SITE_ADDR_NO_UNIT" not in params["where"] or
-                    {"LEGAL", "TRUE_SITE_ADDR"}.intersection(fields)):
+            if "TRUE_SITE_ADDR_NO_UNIT" not in params["where"] or {
+                "LEGAL",
+                "TRUE_SITE_ADDR",
+            }.intersection(fields):
                 payload = {"error": {"code": 400, "message": "Invalid field"}}
             else:
-                payload = {"features": [{"attributes": {
-                    "FOLIO": "3411360033330", "TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER",
-                    "TRUE_SITE_UNIT": None, "TRUE_SITE_CITY": "MIAMI GARDENS", "LOT_SIZE": 7500,
-                }}]}
+                payload = {
+                    "features": [
+                        {
+                            "attributes": {
+                                "FOLIO": "3411360033330",
+                                "TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER",
+                                "TRUE_SITE_UNIT": None,
+                                "TRUE_SITE_CITY": "MIAMI GARDENS",
+                                "LOT_SIZE": 7500,
+                            }
+                        }
+                    ]
+                }
             return httpx.Response(200, request=httpx.Request("GET", url), json=payload)
 
         with patch("httpx.AsyncClient.get", side_effect=county_get):
             record = await lookup_property("171 NE 209th Ter, Miami, FL", "Miami-Dade")
         assert record and (record.folio, record.address, record.lot_size_sqft) == (
-            "3411360033330", "171 NE 209 TER", 7500)
+            "3411360033330",
+            "171 NE 209 TER",
+            7500,
+        )
         assert not record.lot_dimensions
 
     @pytest.mark.asyncio
@@ -195,20 +213,31 @@ class TestLookupProperty:
         assert best["attributes"]["TRUE_OWNER1"] == "CORRECT OWNER"
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("addresses", [
-        ["171 NE 209 ST"],
-        ["171 NE 209 TER", "171 NE 209 TER"],
-    ])
+    @pytest.mark.parametrize(
+        "addresses",
+        [
+            ["171 NE 209 ST"],
+            ["171 NE 209 TER", "171 NE 209 TER"],
+        ],
+    )
     async def test_miami_dade_ambiguous_fallback_never_queries_zoning(self, addresses):
-        features = [{"attributes": {"TRUE_SITE_ADDR_NO_UNIT": address, "FOLIO": str(index)}}
-                    for index, address in enumerate(addresses)]
+        features = [
+            {"attributes": {"TRUE_SITE_ADDR_NO_UNIT": address, "FOLIO": str(index)}}
+            for index, address in enumerate(addresses)
+        ]
         with (
-            patch("plotlot.retrieval.property._query_arcgis", new_callable=AsyncMock,
-                  side_effect=[[], features]) as parcels,
-            patch("plotlot.retrieval.property._spatial_query_zoning", new_callable=AsyncMock) as zoning,
+            patch(
+                "plotlot.retrieval.property._query_arcgis",
+                new_callable=AsyncMock,
+                side_effect=[[], features],
+            ) as parcels,
+            patch(
+                "plotlot.retrieval.property._spatial_query_zoning", new_callable=AsyncMock
+            ) as zoning,
         ):
-            result = await lookup_property("171 NE 209th Ter, Miami, FL", "Miami-Dade",
-                                           lat=25.968, lng=-80.199, state="FL")
+            result = await lookup_property(
+                "171 NE 209th Ter, Miami, FL", "Miami-Dade", lat=25.968, lng=-80.199, state="FL"
+            )
         assert result is None
         assert parcels.await_count == 2
         zoning.assert_not_awaited()
