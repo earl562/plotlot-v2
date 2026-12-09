@@ -19,6 +19,8 @@ test.beforeEach(() => {
   Object.assign(host.state, {
     recorded: false,
     packetApproved: false,
+    mapReads: 0,
+    mapMode: "split",
     revoked: false,
     mode: "normal",
     reads: 0,
@@ -29,6 +31,58 @@ const localTree = (page: Page) =>
   page.evaluate(() =>
     ["plotlot_workspaces", "plotlot_sites", "plotlot_projects"].map((k) => localStorage.getItem(k)),
   );
+test("parcel map is opt-in; split, missing and revoked reads never leave stale evidence", async ({context, page}) => {
+  await sign(context, "tenant_a_viewer");
+  await page.goto(analysisPath);
+  await expect(page.getByText(/Read-only access/)).toBeVisible();
+  expect(host.state.mapReads).toBe(0);
+  const map = page.getByRole("region", {name: "Parcel map evidence"});
+  const check = map.getByRole("button", {name: "Check parcel map"});
+  await check.click({timeout: 5000});
+  await expect(map.getByText("00504406", {exact: true})).toBeVisible();
+  await expect(map.getByText("2026-12-08", {exact: true})).toBeVisible();
+  for (const label of ["Cornelius: 73.92%", "Huntersville: 25.87%", "Mecklenburg: 0.21%"])
+    await expect(map.getByText(label, {exact: true})).toBeVisible();
+  await expect(map.getByText(/No single mapped area is established/)).toBeVisible();
+  await expect(map.getByText(/do not establish legal planning authority/)).toBeVisible();
+  await expect(map.getByText(/Zoning and capacity are withheld/)).toBeVisible();
+  await expect(map.getByText(/This map alone cannot establish an acquisition price/)).toBeVisible();
+  await expect(map.getByRole("link", {name: "Mecklenburg County GIS"})).toHaveAttribute("href",
+    "https://maps.mecklenburgcountync.gov/openmapping/data.html");
+  if (process.env.PLOTLOT_JOURNEY_CAPTURES)
+    await map.screenshot({path: resolve(process.env.PLOTLOT_JOURNEY_CAPTURES, "controlled-split.png")});
+  await map.getByText("Source files and fingerprints").click();
+  await expect(map.getByText("b".repeat(64), {exact: true})).toBeVisible();
+  await page.setViewportSize({width: 320, height: 800});
+  await expect.poll(() => page.locator("aside").evaluate(el => el.getBoundingClientRect().right))
+    .toBeLessThanOrEqual(0);
+  expect(await map.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  if (process.env.PLOTLOT_JOURNEY_CAPTURES)
+    await map.screenshot({path: resolve(process.env.PLOTLOT_JOURNEY_CAPTURES, "controlled-split-mobile.png")});
+  host.state.mapMode = "missing";
+  await check.click();
+  await expect(map.getByText(/No dated map evidence is available/)).toBeVisible();
+  await expect(map.getByText(/00504406|73.92%|2026-12-08/)).toHaveCount(0);
+  host.state.mapMode = "parcel-only";
+  await check.click();
+  await expect(map.getByText("00504406", {exact: true})).toBeVisible();
+  await expect(map.getByText(/Jurisdiction map unavailable/)).toBeVisible();
+  await expect(map.getByText(/10,000.25 sq ft/)).toBeVisible();
+  await expect(map.getByText(/Cornelius/)).toHaveCount(0);
+  host.state.mapMode = "unavailable";
+  await check.click();
+  await expect(map.getByText(/could not be checked/)).toBeVisible();
+  await expect(map.getByText(/00504406|10,000.25|upstream test diagnostic/)).toHaveCount(0);
+  host.state.mapMode = "split";
+  await check.click();
+  await expect(map.getByText("00504406", {exact: true})).toBeVisible();
+  host.state.revoked = true;
+  await check.click();
+  await expect(page.getByText("You don’t have access to this workspace.")).toBeVisible();
+  await expect(map).toHaveCount(0);
+  expect(host.state.mapReads).toBe(5);
+  expect(host.state.posts).toEqual([]);
+});
 test("viewer reads packet review without receiving a released price", async ({context, page}) => {
   host.state.recorded = true;
   await sign(context, "tenant_a_viewer");

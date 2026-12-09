@@ -75,6 +75,22 @@ def seed_owned_workspace(db: OwnedDatabase, engine_url: str) -> None:
         )
 
 
+def seed_map_subject(db: OwnedDatabase) -> None:
+    """Separate read-only, public parcel; never replace the original identity-run site."""
+    site = str(uuid4())
+    with closing(psycopg2.connect(db.admin_url)) as conn, conn, conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO sites(id,workspace_id,project_id,address,parcel_id,facts_json)
+            VALUES (%s,%s,%s,'Public map control','00504406','{"county":"Mecklenburg","state":"NC"}')""",
+            (site, WORKSPACE, PROJECT),
+        )
+        cur.execute(
+            """INSERT INTO analyses(id,workspace_id,project_id,site_id,name,skill_name,metadata_json)
+            VALUES (%s,%s,%s,%s,'Public split-boundary control','identity','{}')""",
+            (str(uuid4()), WORKSPACE, PROJECT, site),
+        )
+
+
 def assert_durable(db: OwnedDatabase, engine_url: str, receipt: BrowserReceipt) -> None:
     assert receipt.revision == 1
     run = str(UUID(receipt.run_id.removeprefix("engrun_")))

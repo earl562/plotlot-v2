@@ -15,7 +15,7 @@ class MappedCoverage:
     area_fractions: tuple[tuple[str, float], ...]
 
 
-def _require_polygon(g: BaseGeometry) -> None:
+def require_area_polygon(g: BaseGeometry) -> None:
     if (
         g.geom_type not in {"Polygon", "MultiPolygon"}
         or g.is_empty
@@ -30,12 +30,12 @@ def compare_footprint(
     parcel: BaseGeometry, boundaries: Iterable[tuple[str, BaseGeometry]]
 ) -> MappedCoverage:
     """A single name requires exact whole-parcel coverage and no competing area."""
-    _require_polygon(parcel)
+    require_area_polygon(parcel)
     by_name: dict[str, list[BaseGeometry]] = defaultdict(list)
     for name, feature in boundaries:
         if not isinstance(name, str) or not name.strip():
             raise ValueError("missing boundary name")
-        _require_polygon(feature)
+        require_area_polygon(feature)
         if parcel.intersects(feature) and not parcel.touches(feature):
             by_name[name].append(feature)
 

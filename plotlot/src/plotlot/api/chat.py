@@ -1550,7 +1550,9 @@ def _build_intent_context(classification: IntentClassification) -> str:
             "uses that the tools return."
         ),
         "deal_analysis": (
-            "Report only screening facts. There is no released valuation or deal ranking."
+            "Report only screening facts. Comparable sales require separately verified "
+            "evidence of a closed sale. Parcel map facts cannot qualify a sale as comparable "
+            "or authorize pricing. There is no released valuation or deal ranking."
         ),
         "document_generation": (
             "The user wants to generate a document. If you have report context, "

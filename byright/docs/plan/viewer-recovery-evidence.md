@@ -40,3 +40,5 @@ replacement request or retrying the start. It still compares full receipts,
 the visible fingerprint, persisted records and one write across the journey.
 Local candidate run `engrun_2af10365-fa68-460d-bafb-6e8a978c06f0` recovered
 the same revision after host restart with zero viewer writes; cleanup passed.
+
+The next hosted failure exposed a weakness in the test itself: observing a browser transport event did not establish that the page had consumed and displayed the receipt. The repaired test waits for the page's validated digest and withheld status, then reads the scoped receipt independently with the same signed session. It compares the run ID and full receipt across reload/restart and counts writes, without retrying a start. Two full isolated local recovery runs passed (see `.omo/evidence/browser-receipt-repair/verification.md`). A separate opt-in run also verified that the fresh viewer could read the actual dated public GIS split from a different authorized analysis; this made no additional identity write and did not change the saved underwriting revision.

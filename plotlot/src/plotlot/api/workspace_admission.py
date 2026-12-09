@@ -66,15 +66,17 @@ async def admit_workspace(
     workspace_id = _requested_workspace(request)
     tenant = set_tenant(workspace_id)
     try:
-        picker = (
-            request.scope.get("method") == "GET"
-            and request.scope.get("path") == "/api/v1/analyses"
-            and request.query_params.get("view") == "identity-picker"
+        bounded_read = request.scope.get("method") == "GET" and (
+            request.scope.get("path", "").endswith("/parcel-map")
+            or (
+                request.scope.get("path") == "/api/v1/analyses"
+                and request.query_params.get("view") == "identity-picker"
+            )
         )
         async with (
             await get_session() as session,
             session.begin(),
-            bounded_listing(session) if picker else nullcontext(),
+            bounded_listing(session) if bounded_read else nullcontext(),
         ):
             role = await session.scalar(
                 select(WorkspaceMember.role)

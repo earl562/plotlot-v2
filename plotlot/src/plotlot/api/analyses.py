@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from plotlot.api.identity_screen import router as identity_screen_router
 from plotlot.api.deal_decisions import router as deal_decisions_router
+from plotlot.api.parcel_map import router as parcel_map_router
 from plotlot.api.workspace_admission import WorkspaceAdmission, require_workspace_admission
 from plotlot.storage.db import get_session
 from plotlot.storage.models import Analysis, AnalysisRun, Project, Site, Workspace
@@ -27,6 +28,7 @@ from plotlot.storage.models import Analysis, AnalysisRun, Project, Site, Workspa
 router = APIRouter(prefix="/api/v1", tags=["analysis_lifecycle"])
 router.include_router(identity_screen_router)
 router.include_router(deal_decisions_router)
+router.include_router(parcel_map_router)
 
 
 class AnalysisCreateRequest(BaseModel):

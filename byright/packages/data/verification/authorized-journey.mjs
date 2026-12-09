@@ -24,6 +24,7 @@ await withRestrictedEngine(async (dsn) => {
       BYRIGHT_ENGINE_DATABASE_URL: dsn,
       MLFLOW_TRACKING_URI: "sqlite:///:memory:",
       PLOTLOT_ENVIRONMENT: "test",
+      ...(process.env.BYRIGHT_VERIFY_PINNED_GIS === "1" ? { BYRIGHT_VERIFY_PINNED_GIS: "1" } : {}),
     })
     assert.equal(
       readFileSync(join(scratch, "verified"), "utf8"),

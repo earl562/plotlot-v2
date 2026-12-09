@@ -9,6 +9,7 @@ import {
   type IdentityScreenResult,
 } from "@/lib/identity-screen";
 import { control, primary, quiet, ReadFailure, subheading } from "./HostScope";
+import { ParcelMapEvidence } from "./ParcelMapEvidence";
 
 export type AnalysisPath = {
   workspaceId: string;
@@ -258,6 +259,8 @@ export function HostAnalysis({ scope }: { scope: AnalysisPath }) {
             canStart={result.page.can_start_identity}
             denied={(status) => setResult({ ok: false, status })}
           />
+          <ParcelMapEvidence workspaceId={workspaceId} analysisId={analysisId}
+            denied={(status) => setResult({ok: false, status})} />
         </>
       ) : null}
       <Link href="/analyses" prefetch={false} className={control + " mt-7"}>

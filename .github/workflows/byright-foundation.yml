@@ -11,8 +11,10 @@ on:
       - 'plotlot/src/plotlot/observability/**'
       - 'plotlot/src/plotlot/harness/**'
       - 'plotlot/src/plotlot/ingestion/gis_coverage.py'
+      - 'plotlot/src/plotlot/ingestion/mecklenburg_snapshot.py'
       - 'plotlot/scripts/replay_mecklenburg_gis.py'
       - 'plotlot/tests/unit/test_gis_coverage.py'
+      - 'plotlot/tests/unit/test_mecklenburg_snapshot.py'
       - 'plotlot/src/plotlot/mcp/**'
       - 'plotlot/src/plotlot/pipeline/comps*.py'
       - 'plotlot/src/plotlot/security/**'
@@ -85,7 +87,7 @@ jobs:
           uv run --no-sync pytest -q tests/contracts/test_engine_protocol.py tests/contracts/test_openapi_snapshot.py tests/contracts/test_protocol_runtime_errors.py
       - name: Check whole-parcel coverage and abstention (offline geometry cases)
         working-directory: plotlot
-        run: uv run --no-sync pytest -q tests/unit/test_gis_coverage.py
+        run: uv run --no-sync pytest -q tests/unit/test_gis_coverage.py tests/unit/test_mecklenburg_snapshot.py
       - name: Verify domain and host fixture
         env:
           BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -134,6 +136,7 @@ jobs:
           docker pull "$(uv run --no-sync python -c 'import runpy; print(runpy.run_path("tests/security/owned_workspace_postgres.py")["IMAGE"])')"
           uv run --no-sync pytest -qs tests/security/test_workspace_admission.py tests/security/test_clerk_auth.py tests/storage/test_migrations.py
           uv run --no-sync pytest -qs tests/security/test_identity*.py tests/unit/test_identity_runner.py
+          uv run --no-sync pytest -qs tests/security/test_parcel_map.py -k 'not signed_real_snapshot'
       - name: Verify private deal revisions and reviewer revocation
         working-directory: plotlot
         run: uv run --no-sync pytest -qs tests/security/test_deal_decision_revisions.py
@@ -149,3 +152,6 @@ jobs:
         run: npx --no-install playwright install --with-deps chromium
       - name: Verify existing frontend recovers the stored revision after host restart
         run: pnpm verify:authorized-journey
+      - name: Verify the existing page distinguishes split, missing and revoked parcel evidence
+        working-directory: plotlot/frontend
+        run: npm run test:e2e:authorized-analyses -- --grep 'parcel map is opt-in'

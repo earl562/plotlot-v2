@@ -1,30 +1,6 @@
-import { expect, test, type Response } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { sign } from "./authorized-local-session";
-import { completedPageResponse } from "./authorized-page-response";
-import { parseReceipt } from "../src/lib/identity-screen-contract";
-
-// Emit only closed phase labels. Driver errors and upstream payloads are private.
-async function recordedReceipt(response: Response, analysis: string) {
-  expect(response.status()).toBe(200);
-  console.log("journey-phase:read-response-body");
-  const bytes = await response.body().catch((error: unknown) => {
-    if (response.request().failure()) console.log("journey-phase:request-failed");
-    else if (error instanceof Error && error.message.includes("No resource with given identifier"))
-      console.log("journey-phase:driver-body-unavailable");
-    throw new Error("Browser response body could not be read");
-  });
-  console.log("journey-phase:check-response-length");
-  expect(bytes.length).toBeGreaterThan(0);
-  expect(bytes.length).toBeLessThanOrEqual(4096);
-  console.log("journey-phase:check-response-type");
-  expect(response.headers()["content-type"]?.split(";")[0].trim().toLowerCase()).toBe("application/json");
-  console.log("journey-phase:decode-response-json");
-  const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  console.log("journey-phase:check-receipt-schema");
-  const receipt = parseReceipt(body, analysis, response.status());
-  if (receipt?.state !== "recorded") throw Error("No valid recorded receipt");
-  return receipt;
-}
+import { displayedReceipt } from "./authorized-page-response";
 // Only invoked by the explicit real-stack project. This test has no fake host or browser route interceptions.
 test("signed browser starts one actual host identity revision and reads the same receipt after reload", async ({
   context,
@@ -32,63 +8,49 @@ test("signed browser starts one actual host identity revision and reads the same
 }) => {
   const workspace = "10000000-0000-4000-8000-000000000001";
   const analysis = "40000000-0000-4000-8000-000000000004";
-  const screenPath = `/api/analyses/${analysis}/identity-screen`;
   let posts = 0;
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/identity-screen"))
       posts++;
   });
-  await sign(context);
+  await sign(context, "tenant_a_viewer");
   console.log("journey-phase:navigate");
   await page.goto("/projects");
   await page.getByTestId("sidebar-nav-analyses").click();
   await page.getByLabel("Choose a workspace to see its linked analyses.").selectOption(workspace);
   await page.getByRole("link", { name: "Cypress test parcel" }).click();
   const start = page.getByRole("button", { name: "Start identity screen" });
+  await expect(page.getByText("Read-only access. A workspace analyst can start the screen.")).toBeVisible();
+  await expect(start).toHaveCount(0);
+  await sign(context);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(start).toBeVisible();
   expect(posts).toBe(0);
-  const write = completedPageResponse(page, "POST", screenPath, 52_000);
-  await start.click();
   console.log("journey-phase:write");
-  const saved = await write;
-  console.log("journey-phase:validate-receipt");
-  const receipt = await recordedReceipt(saved, analysis);
-  expect(receipt.code).toBe("identity-unavailable");
-  expect(receipt.pricing_status).toBe("unpriced");
-  expect(receipt.release_status).toBe("blocked");
-  await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
-  const read = completedPageResponse(page, "GET", screenPath);
-  await page.reload();
+  await start.click();
+  const receipt = await displayedReceipt(page, workspace, analysis);
+  expect(posts).toBe(1);
   console.log("journey-phase:reload");
-  const recovered = await read;
-  const reloadedReceipt = await recordedReceipt(recovered, analysis);
-  console.log("journey-phase:compare-reloaded-receipt");
-  expect(reloadedReceipt).toEqual(receipt);
-  await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
-  await expect(page.getByText("Unpriced · Release blocked")).toBeVisible();
-  const packetRead = page.waitForResponse(r =>
-    r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/packet-status"));
+  await page.reload();
+  expect(await displayedReceipt(page, workspace, analysis)).toEqual(receipt);
   await page.getByRole("button", { name: "Check comp review" }).click();
-  const packetResponse = await packetRead;
-  expect(packetResponse.status()).toBe(404);
-  expect(packetResponse.headers()["content-type"]).toContain("application/json");
-  // The page itself parses the error code before it can display this message.
-  await expect(page.getByText("No comp review is available for this run.")).toBeVisible();
+  // The page only renders this after a 404 with the expected not-found code.
+  const missingPacket = page.getByText("No comp review is available for this run.");
+  await expect(missingPacket).toBeVisible();
   expect(posts).toBe(1);
   await sign(context, "tenant_a_viewer");
   console.log("journey-phase:viewer");
-  const [viewerResult] = await Promise.all([
-    completedPageResponse(page, "GET", screenPath),
-    completedPageResponse(page, "GET", "/api/analyses").then(async (r) => {
-      expect(r.status()).toBe(200);
-      expect((await r.json()).can_start_identity).toBe(false);
-      console.log("journey-phase:viewer-permissions-confirmed");
-    }),
-    page.evaluate(() => window.dispatchEvent(new Event("focus"))),
-  ]);
-  expect(await recordedReceipt(viewerResult, analysis)).toEqual(receipt);
-  console.log("journey-phase:viewer-receipt-confirmed");
-  await expect(page.getByText(receipt.payload_sha256)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  // The prior packet label must disappear when the old session's screen is discarded.
+  await expect(missingPacket).toHaveCount(0);
+  const options = await page.request.get("/api/analyses", {
+    params: { workspace_id: workspace, analysis_id: analysis }, maxRedirects: 0,
+  });
+  expect(options.status()).toBe(200);
+  expect(await options.json()).toMatchObject({
+    can_start_identity: false, items: [{workspace_id: workspace, analysis_id: analysis}],
+  });
+  expect(await displayedReceipt(page, workspace, analysis)).toEqual(receipt);
   await expect(page.getByRole("button", { name: "Start identity screen" })).toHaveCount(0);
   await sign(context, "tenant_b_analyst");
   console.log("journey-phase:tenant-switch");

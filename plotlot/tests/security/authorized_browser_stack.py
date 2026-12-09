@@ -25,6 +25,7 @@ from tests.security.authorized_browser_fixture import (
     WORKSPACE,
     ORG,
     BrowserReceipt,
+    seed_map_subject,
     StartedReceipt,
     assert_durable,
     seed_owned_workspace,
@@ -141,6 +142,14 @@ def browser(env: dict[str, str], expected: str | None = None) -> BrowserReceipt:
     assert receipt.revision == 1
     if expected:
         assert receipt.payload_sha256 == expected and receipt.browser_posts == 0
+        if env.get("BYRIGHT_VERIFY_PINNED_GIS") == "1":
+            if "journey-phase:pinned-gis-split-confirmed" not in map(
+                str.strip, output.splitlines()
+            ):
+                raise RuntimeError("Missing required public GIS split-parcel browser proof")
+            print(
+                "Signed browser verified the dated public GIS split and both source fingerprints."
+            )
     else:
         assert isinstance(receipt, StartedReceipt)
         assert receipt.analysis_id == ANALYSIS and receipt.recovered_same_receipt
@@ -198,6 +207,12 @@ def verify(db: OwnedDatabase, engine: str, private: Path) -> None:
             "PLOTLOT_TASK8_TOKEN_FILE": str(private / "tokens.json"),
             "NEXT_TELEMETRY_DISABLED": "1",
         }
+        if os.environ.get("BYRIGHT_VERIFY_PINNED_GIS") == "1":
+            host_env["PLOTLOT_MECKLENBURG_GIS_DIRECTORY"] = str(
+                ROOT.parent / ".omo/evidence/public-gis"
+            )
+            ui_env["BYRIGHT_VERIFY_PINNED_GIS"] = "1"
+            seed_map_subject(db)
         cmd = [
             sys.executable,
             "-m",

@@ -22,6 +22,7 @@ from plotlot.storage.identity_screen import find_start
 RequestUser = dict[str, str | None | frozenset[Capability]]
 CallNext = Callable[[Request], Awaitable[Response]]
 _JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
+_PARCEL_MAP = re.compile(r"/api/v1/analyses/([^/]+)/parcel-map")
 _MUTATING_METHODS = frozenset(
     {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH, HTTPMethod.DELETE}
 )
@@ -51,7 +52,10 @@ _ROLE_CONTEXT_FIELDS = frozenset(
 
 class TenantAuthorizationMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: CallNext) -> Response:
-        return await authorize_request(request, call_next)
+        response = await authorize_request(request, call_next)
+        if _PARCEL_MAP.fullmatch(request.url.path):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
 
 
 def _actor_from_user(user: RequestUser) -> Actor:
@@ -117,14 +121,19 @@ async def authorize_request(request: Request, call_next: CallNext) -> Response:
         # The directory verifies Clerk identity itself; no workspace can be chosen yet.
         return await call_next(request)
     initial_screen = re.fullmatch(r"/api/v1/analyses/([^/]+)/identity-screen", request.url.path)
+    parcel_map = (
+        _PARCEL_MAP.fullmatch(request.url.path) if request.method == HTTPMethod.GET else None
+    )
     deal_decision = re.fullmatch(
         r"/api/v1/analyses/[^/]+/deal-decisions(?:/approval)?", request.url.path
     )
     workspace_targeted = (
-        request.method == HTTPMethod.GET and request.url.path == "/api/v1/analyses"
-    ) or (
-        request.method in {HTTPMethod.GET, HTTPMethod.POST}
-        and (initial_screen is not None or deal_decision is not None)
+        parcel_map is not None
+        or (request.method == HTTPMethod.GET and request.url.path == "/api/v1/analyses")
+        or (
+            request.method in {HTTPMethod.GET, HTTPMethod.POST}
+            and (initial_screen is not None or deal_decision is not None)
+        )
     )
     user = (
         await get_current_user(request, mandatory=True)
@@ -154,21 +163,23 @@ async def authorize_request(request: Request, call_next: CallNext) -> Response:
                     response = await call_next(request)
                 finally:
                     del request.state.workspace_admission
-            if initial_screen and 200 <= response.status_code < 300:
-                # No transaction spans subprocess I/O. The original token/grant may have
-                # expired or been revoked before this response is disclosed.
-                fresh = await get_current_user(request, mandatory=True)
-                if fresh is None:
-                    raise HTTPException(401, "Authentication required")
-                verified = _actor_from_user(fresh)
-                if (verified.user_id, verified.tenant_id, verified.token_reference) != (
-                    actor.user_id,
-                    actor.tenant_id,
-                    actor.token_reference,
-                ):
-                    raise HTTPException(403, "Workspace membership required")
+            success = 200 <= response.status_code < 300
+            map_subject_read = parcel_map and getattr(request.state, "parcel_map_subject", None)
+            if ((initial_screen or parcel_map) and success) or map_subject_read:
+                # No grant or subject lock spans child/file I/O. Verify again before disclosure.
+                verified = await _reverify(request, actor)
                 async with admit_workspace(request, verified, capability) as current:
-                    if await find_start(current, str(UUID(initial_screen[1]))) is None:
+                    if parcel_map:
+                        from plotlot.api.parcel_map import map_subject
+
+                        subject = await map_subject(current, UUID(parcel_map[1]))
+                        if subject != getattr(request.state, "parcel_map_subject", None):
+                            raise HTTPException(404, "Parcel map evidence unavailable")
+                        await _reverify(request, actor)  # scope locks may have waited
+                    elif (
+                        initial_screen
+                        and await find_start(current, str(UUID(initial_screen[1]))) is None
+                    ):
                         raise HTTPException(404, "No initial screen found")
             return response
         except HTTPException as exc:
@@ -235,3 +246,17 @@ async def authorize_request(request: Request, call_next: CallNext) -> Response:
         return await call_next(request)
     finally:
         reset_tenant(token)
+
+
+async def _reverify(request: Request, actor: Actor) -> Actor:
+    fresh = await get_current_user(request, mandatory=True)
+    if fresh is None:
+        raise HTTPException(401, "Authentication required")
+    verified = _actor_from_user(fresh)
+    if (verified.user_id, verified.tenant_id, verified.token_reference) != (
+        actor.user_id,
+        actor.tenant_id,
+        actor.token_reference,
+    ):
+        raise HTTPException(403, "Workspace membership required")
+    return verified

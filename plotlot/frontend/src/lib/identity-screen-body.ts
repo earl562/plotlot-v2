@@ -3,7 +3,7 @@ export class InvalidJsonBody extends Error {}
 
 // Like the engine's unique-json reader, scan original member spellings (including escapes).
 // This HTTP contract also requires integer *tokens*: JSON.parse alone rounds 1e-500 down to 0.
-function parseScreenJson(text: string): unknown {
+function parseScreenJson(text: string, numbers: "integer" | "decimal"): unknown {
   const members: Set<string>[] = [];
   for (const token of text.matchAll(/"(?:\\[\s\S]|[^"\\])*"(\s*:)?|[{}]|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)) {
     if (token[0] === "{") members.push(new Set());
@@ -13,7 +13,7 @@ function parseScreenJson(text: string): unknown {
       const keys = members.at(-1);
       if (!keys || keys.has(name)) throw new SyntaxError("Duplicate JSON member");
       keys.add(name);
-    } else if (token[2] && /[.eE]/.test(token[2])) {
+    } else if (numbers === "integer" && token[2] && /[.eE]/.test(token[2])) {
       throw new SyntaxError("Expected an integer token");
     }
   }
@@ -22,7 +22,7 @@ function parseScreenJson(text: string): unknown {
 
 /** Count actual (decoded transport) bytes; Content-Length is neither required nor trusted. */
 export async function readScreenJson(
-  source: Request | Response, limit: number, signal: AbortSignal,
+  source: Request | Response, limit: number, signal: AbortSignal, numbers: "integer" | "decimal" = "integer",
 ): Promise<unknown> {
   const reader = source.body?.getReader();
   if (!reader) throw new InvalidJsonBody();
@@ -39,7 +39,7 @@ export async function readScreenJson(
     for (;;) {
       const { done, value } = await reader.read();
       signal.throwIfAborted();
-      if (done) return parseScreenJson(text + decoder.decode());
+      if (done) return parseScreenJson(text + decoder.decode(), numbers);
       size += value.byteLength;
       if (size > limit) throw new BodyTooLarge();
       text += decoder.decode(value, { stream: true });

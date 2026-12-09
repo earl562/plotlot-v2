@@ -1,5 +1,6 @@
 """PlotLot configuration — all external service credentials and settings."""
 
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse, urlunparse
 
 from typing import Literal
@@ -15,6 +16,9 @@ class ProductionIdentityConfigurationError(ValueError):
 
 
 class Settings(BaseSettings):
+    mecklenburg_gis_directory: Path | None = Field(
+        default=None, validation_alias="PLOTLOT_MECKLENBURG_GIS_DIRECTORY"
+    )
     deployment_environment: Literal["development", "test", "production"] = Field(
         default="development",
         validation_alias=AliasChoices("PLOTLOT_ENVIRONMENT", "PLOTLOT_ENV", "ENVIRONMENT"),

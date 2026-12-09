@@ -26,6 +26,8 @@ export async function startControlledHost() {
     revoked: false,
     recorded: false,
     packetApproved: false,
+    mapMode: "split" as "split" | "missing" | "parcel-only" | "unavailable",
+    mapReads: 0,
     posts: [] as string[],
     reads: 0,
   };
@@ -74,6 +76,18 @@ export async function startControlledHost() {
           items: !id || id === ids.analysis ? [row] : [],
           next_cursor: null,
           can_start_identity: start,
+        });
+      }
+      if (req.method === "GET" && url.pathname === `/api/v1/analyses/${ids.analysis}/parcel-map`) {
+        state.mapReads++;
+        if (state.mapMode === "unavailable") return reply(503, {detail: "upstream test diagnostic"});
+        if (state.mapMode === "missing") return reply(404, {detail: "Parcel map evidence unavailable"});
+        const noBoundary = state.mapMode === "parcel-only";
+        return reply(200, {
+          parcel_id: "00504406", snapshot_date: "2026-12-08", lot_area_sqft: 10000.25,
+          parcel_source_sha256: "a".repeat(64), jurisdiction_source_sha256: noBoundary ? null : "b".repeat(64),
+          mapped_areas: noBoundary ? [] : [{name: "Cornelius", fraction: 0.73919}, {name: "Huntersville", fraction: 0.25873},
+            {name: "Mecklenburg", fraction: 0.00208}], single_mapped_label: null,
         });
       }
       if (req.method === "GET" && url.pathname === `/api/v1/analyses/${ids.analysis}/deal-decisions`)
