@@ -10,6 +10,9 @@ on:
       - 'plotlot/src/plotlot/config.py'
       - 'plotlot/src/plotlot/observability/**'
       - 'plotlot/src/plotlot/harness/**'
+      - 'plotlot/src/plotlot/ingestion/gis_coverage.py'
+      - 'plotlot/scripts/replay_mecklenburg_gis.py'
+      - 'plotlot/tests/unit/test_gis_coverage.py'
       - 'plotlot/src/plotlot/mcp/**'
       - 'plotlot/src/plotlot/pipeline/comps*.py'
       - 'plotlot/src/plotlot/security/**'
@@ -80,6 +83,9 @@ jobs:
           uv sync --frozen --python 3.12.13 --extra dev --extra eval
           uv run --no-sync python -c 'import sys; assert sys.version_info[:3] == (3, 12, 13), sys.version'
           uv run --no-sync pytest -q tests/contracts/test_engine_protocol.py tests/contracts/test_openapi_snapshot.py tests/contracts/test_protocol_runtime_errors.py
+      - name: Check whole-parcel coverage and abstention (offline geometry cases)
+        working-directory: plotlot
+        run: uv run --no-sync pytest -q tests/unit/test_gis_coverage.py
       - name: Verify domain and host fixture
         env:
           BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
