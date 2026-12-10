@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from plotlot.retrieval.broward_cities import municipality, situs_code
 from plotlot.retrieval.property import (
     MDC_PROPERTY_URL,
     BROWARD_PROPERTY_URL,
@@ -126,43 +127,6 @@ _COUNTY_MAP: dict[str, CountyFieldMap] = {
     "miami dade": MDC_FIELDS,
     "broward": BROWARD_FIELDS,
     "palm beach": PBC_FIELDS,
-}
-
-# Broward uses 2-letter city codes in SITUS_CITY instead of full names
-BROWARD_CITY_CODES: dict[str, str] = {
-    "coconut creek": "CK",
-    "cooper city": "CY",
-    "coral springs": "CS",
-    "dania beach": "DN",
-    "dania": "DN",
-    "davie": "DV",
-    "deerfield beach": "DB",
-    "fort lauderdale": "FL",
-    "hallandale beach": "HA",
-    "hallandale": "HA",
-    "hillsboro beach": "HB",
-    "hollywood": "HW",
-    "lauderdale lakes": "LP",
-    "lauderdale-by-the-sea": "LS",
-    "lauderhill": "LL",
-    "lazy lake": "LZ",
-    "lighthouse point": "LH",
-    "margate": "MG",
-    "miramar": "MM",
-    "north lauderdale": "NL",
-    "oakland park": "OP",
-    "parkland": "PK",
-    "pembroke park": "PI",
-    "pembroke pines": "PB",
-    "plantation": "PL",
-    "pompano beach": "PA",
-    "sea ranch lakes": "SL",
-    "southwest ranches": "SW",
-    "sunrise": "SU",
-    "tamarac": "TM",
-    "west park": "WP",
-    "weston": "WM",
-    "wilton manors": "WS",
 }
 
 # ---------------------------------------------------------------------------
@@ -290,12 +254,8 @@ def build_where_clause(params: PropertySearchParams) -> tuple[str, CountyFieldMa
     # City filter — Broward uses 2-letter codes
     if params.city:
         if fm.county_name == "Broward":
-            city_code = BROWARD_CITY_CODES.get(params.city.lower().strip(), "")
-            if city_code:
-                conditions.append(f"{fm.city}='{city_code}'")
-            else:
-                # Try direct match (user might pass the 2-letter code)
-                conditions.append(f"{fm.city}='{params.city.upper().strip()}'")
+            city_code = situs_code(params.city)
+            conditions.append(f"{fm.city}='{city_code}'" if city_code else "1=0")
         else:
             city_upper = params.city.upper().strip()
             conditions.append(f"{fm.city}='{city_upper}'")
@@ -360,10 +320,6 @@ def build_where_clause(params: PropertySearchParams) -> tuple[str, CountyFieldMa
 # ---------------------------------------------------------------------------
 
 
-# Reverse mapping: Broward code → full city name
-_BROWARD_CODE_TO_CITY: dict[str, str] = {v: k.title() for k, v in BROWARD_CITY_CODES.items()}
-
-
 def _normalize_record(attrs: dict, geometry: dict | None, fm: CountyFieldMap) -> dict:
     """Normalize county-specific ArcGIS attributes into a standard dict."""
     # Address handling — Broward is composite
@@ -424,9 +380,7 @@ def _normalize_record(attrs: dict, geometry: dict | None, fm: CountyFieldMap) ->
     return {
         "folio": str(attrs.get(fm.folio) or ""),
         "address": address,
-        "city": _BROWARD_CODE_TO_CITY.get(
-            str(attrs.get(fm.city) or ""), str(attrs.get(fm.city) or "")
-        )
+        "city": municipality(str(attrs.get(fm.city) or ""))
         if fm.county_name == "Broward"
         else str(attrs.get(fm.city) or ""),
         "county": fm.county_name,

@@ -19,6 +19,8 @@ from shapely.geometry import Polygon
 
 from plotlot.core.types import PropertyRecord
 from plotlot.observability.tracing import start_span, trace
+from plotlot.retrieval.broward_cities import BROWARD_CITY_CODES as BROWARD_CITY_CODES
+from plotlot.retrieval.broward_cities import municipality, situs_code
 
 logger = logging.getLogger(__name__)
 
@@ -27,42 +29,6 @@ def _escape_where(value: str) -> str:
     """Escape single quotes for ArcGIS REST API WHERE clause safety."""
     return value.replace("'", "''")
 
-
-BROWARD_CITY_CODES: dict[str, str] = {
-    "coconut creek": "CK",
-    "cooper city": "CY",
-    "coral springs": "CS",
-    "dania beach": "DN",
-    "dania": "DN",
-    "davie": "DV",
-    "deerfield beach": "DB",
-    "fort lauderdale": "FL",
-    "hallandale beach": "HA",
-    "hallandale": "HA",
-    "hillsboro beach": "HB",
-    "hollywood": "HW",
-    "lauderdale lakes": "LP",
-    "lauderdale-by-the-sea": "LS",
-    "lauderhill": "LL",
-    "lazy lake": "LZ",
-    "lighthouse point": "LH",
-    "margate": "MG",
-    "miramar": "MM",
-    "north lauderdale": "NL",
-    "oakland park": "OP",
-    "parkland": "PK",
-    "pembroke park": "PI",
-    "pembroke pines": "PB",
-    "plantation": "PL",
-    "pompano beach": "PA",
-    "sea ranch lakes": "SL",
-    "southwest ranches": "SW",
-    "sunrise": "SU",
-    "tamarac": "TM",
-    "west park": "WP",
-    "weston": "WM",
-    "wilton manors": "WS",
-}
 
 # ---------------------------------------------------------------------------
 # Miami-Dade County
@@ -476,9 +442,7 @@ async def _lookup_broward(
         street_name = re.sub(r"\s+(BLVD|AVE|ST|DR|CT|LN|PL|RD|TER|WAY|CIR)$", "", street_name)
 
         city_hint = _extract_city_hint(address)
-        city_code = BROWARD_CITY_CODES.get(
-            city_hint, city_hint.upper() if len(city_hint) == 2 else ""
-        )
+        city_code = situs_code(city_hint)
 
         if not street_name or (city_hint and not city_code):
             return None
@@ -499,7 +463,7 @@ async def _lookup_broward(
             attrs = feature.get("attributes", {})
             city = str(attrs.get("SITUS_CITY") or "").strip().upper()
             if _normalize_address(_broward_street(attrs)) == street and (
-                not city_code or BROWARD_CITY_CODES.get(city.lower(), city) == city_code
+                not city_code or situs_code(city) == city_code
             ):
                 matches.append(feature)
         if len(matches) != 1:
@@ -557,7 +521,7 @@ async def _lookup_broward(
         return PropertyRecord(
             folio=folio,
             address=full_addr,
-            municipality=str(attrs.get("SITUS_CITY") or ""),
+            municipality=municipality(str(attrs.get("SITUS_CITY") or "")),
             county="Broward",
             owner=str(attrs.get("NAME_LINE_1") or ""),
             zoning_code=zoning_code,
