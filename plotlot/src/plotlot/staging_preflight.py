@@ -6,12 +6,21 @@ import json
 import re
 import sys
 import time
+from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import httpx
 
 from plotlot.staging_identity import API, ISSUER, JWKS, PREVIEW, PUBLISHABLE_KEY
+
+
+def hosted_expiry_warning(today: date) -> str | None:
+    # Operational reminder from the provider receipt; never substitute a date for a live check.
+    days = (date(2027, 1, 8) - today).days
+    if days <= 0:
+        return "private_hosted_db_expiry_reached"
+    return "private_hosted_db_expires_soon" if days <= 14 else None
 
 
 class _ClerkScripts(HTMLParser):
@@ -30,6 +39,22 @@ class _ClerkScripts(HTMLParser):
             )
 
 
+def staging_db_ready(client: httpx.Client) -> bool:
+    # A sleeping free web service can outlast one read. Retry only this idempotent GET,
+    # never a database error returned by the app, an identity failure, or a product write.
+    for attempt in range(2):
+        try:
+            result = client.get(API + "/health", follow_redirects=False)
+        except httpx.ReadTimeout:
+            if attempt == 0:
+                continue
+            raise
+        if attempt == 0 and result.status_code in {502, 503, 504}:
+            continue
+        return result.raise_for_status().json().get("checks", {}).get("database") == "ok"
+    return False
+
+
 def preflight(client: httpx.Client) -> dict:
     step = "preview_clerk"
     try:
@@ -46,8 +71,7 @@ def preflight(client: httpx.Client) -> dict:
             raise ValueError
 
         step = "staging_database"
-        health = client.get(API + "/health", follow_redirects=False).raise_for_status().json()
-        if health.get("checks", {}).get("database") != "ok":
+        if not staging_db_ready(client):
             raise ValueError
 
         step = "anonymous_directory"
@@ -110,6 +134,8 @@ def main() -> int:
                 result["signed_in"] = "passed_staging_api"
             else:
                 result.update(ok=False, failed="signed_directory", signed_in="not_verified")
+    if warning := hosted_expiry_warning(datetime.now(UTC).date()):
+        result["warning"] = warning
     print(json.dumps(result))
     return 0 if result["ok"] else 1
 

@@ -3,6 +3,7 @@
 import base64
 import json
 import time
+from datetime import date
 
 import httpx
 import pytest
@@ -90,6 +91,40 @@ def _test_token(issuer):
             "synthetic",
         ]
     )
+
+
+def test_sleeping_staging_service_gets_one_warmup_but_database_error_is_terminal():
+    from plotlot import staging_preflight as probe
+
+    statuses = iter([None, "ok", "error"])
+    seen = []
+
+    def health(request):
+        assert str(request.url) == "https://plotlot-staging-api.onrender.com/health"
+        seen.append(request.url)
+        value = next(statuses)
+        if value is None:
+            raise httpx.ReadTimeout("cold request", request=request)
+        return httpx.Response(200, json={"checks": {"database": value}})
+
+    with httpx.Client(transport=httpx.MockTransport(health)) as client:
+        assert probe.staging_db_ready(client) is True
+        assert probe.staging_db_ready(client) is False
+    assert len(seen) == 3
+
+
+@pytest.mark.parametrize(
+    ("day", "expected"),
+    [
+        (date(2026, 12, 9), None),
+        (date(2026, 12, 25), "private_hosted_db_expires_soon"),
+        (date(2027, 1, 8), "private_hosted_db_expiry_reached"),
+    ],
+)
+def test_private_hosted_deadline_is_visible_before_e2e_needs_the_database(day, expected):
+    from plotlot import staging_preflight as probe
+
+    assert probe.hosted_expiry_warning(day) == expected
 
 
 def test_unrelated_token_never_leaves_runner():

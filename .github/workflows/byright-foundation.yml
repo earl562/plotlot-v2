@@ -124,6 +124,7 @@ jobs:
         run: |
           npm ci
           node --test tests/task8-private-runtime.test.mjs
+          node --test tests/staging-browser-check.test.mjs
           npx --no-install tsc --noEmit --incremental false
           npm run test:ui
       - name: Verify structured trace formatting
