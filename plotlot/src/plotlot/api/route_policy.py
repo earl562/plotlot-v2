@@ -34,6 +34,8 @@ def capability_for_route(method: str, path: str) -> Capability | None:
         return Capability.MANAGE_WORKSPACE
     if path.endswith("/release"):
         return Capability.RELEASE_EXTERNAL
+    if path.endswith("/deal-decisions/approval") and method == HTTPMethod.POST:
+        return Capability.REVIEW_ANALYSIS
     if path.startswith("/api/v1/approvals/") and method == HTTPMethod.POST:
         return Capability.REVIEW_ANALYSIS
     if method == HTTPMethod.DELETE:

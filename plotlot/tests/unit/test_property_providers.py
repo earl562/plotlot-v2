@@ -72,6 +72,10 @@ class TestRegistry:
         assert get_provider("BROWARD") is not None
         assert get_provider("Palm Beach") is not None
 
+    def test_county_suffix_keeps_the_dedicated_florida_provider(self):
+        assert get_provider("Broward County") is get_provider("Broward")
+        assert get_provider("Miami Dade County") is get_provider("Miami-Dade")
+
     def test_get_provider_unknown_falls_back_to_universal(self):
         """Unknown counties now return UniversalProvider fallback."""
         from plotlot.property.universal import UniversalProvider

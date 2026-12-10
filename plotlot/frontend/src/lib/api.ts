@@ -124,6 +124,7 @@ export interface PropertyRecordData {
 }
 
 export interface ComparableSaleData {
+  parcel_folio?: string | null;
   address: string;
   sale_price: number;
   sale_date: string;

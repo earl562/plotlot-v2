@@ -13,15 +13,22 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from plotlot.api.identity_screen import router as identity_screen_router
+from plotlot.api.deal_decisions import router as deal_decisions_router
+from plotlot.api.parcel_map import router as parcel_map_router
+from plotlot.api.workspace_admission import WorkspaceAdmission, require_workspace_admission
 from plotlot.storage.db import get_session
 from plotlot.storage.models import Analysis, AnalysisRun, Project, Site, Workspace
 
 
 router = APIRouter(prefix="/api/v1", tags=["analysis_lifecycle"])
+router.include_router(identity_screen_router)
+router.include_router(deal_decisions_router)
+router.include_router(parcel_map_router)
 
 
 class AnalysisCreateRequest(BaseModel):
@@ -39,43 +46,44 @@ class AnalysisRunCreateRequest(BaseModel):
 
 @router.get("/analyses")
 async def list_analyses(
-    workspace_id: str,
+    request: Request,
+    response: Response,
+    admission: WorkspaceAdmission = Depends(require_workspace_admission),
     project_id: str | None = None,
     site_id: str | None = None,
     status: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ):
-    session = await get_session()
-    try:
-        q = select(Analysis).where(Analysis.workspace_id == workspace_id)
-        if project_id:
-            q = q.where(Analysis.project_id == project_id)
-        if site_id:
-            q = q.where(Analysis.site_id == site_id)
-        if status:
-            q = q.where(Analysis.status == status)
+    if any(key in request.query_params for key in ("view", "after", "analysis_id")):
+        from plotlot.api.workspace_directory import list_analysis_options
 
-        q = q.order_by(Analysis.created_at.asc()).limit(limit).offset(offset)
-        result = await session.execute(q)
-        rows = result.scalars().all()
-        return [
-            {
-                "id": a.id,
-                "workspace_id": a.workspace_id,
-                "project_id": a.project_id,
-                "site_id": a.site_id,
-                "name": a.name,
-                "skill_name": a.skill_name,
-                "status": a.status,
-                "metadata_json": a.metadata_json,
-                "created_at": a.created_at.isoformat() if a.created_at else None,
-                "updated_at": a.updated_at.isoformat() if a.updated_at else None,
-            }
-            for a in rows
-        ]
-    finally:
-        await session.close()
+        return await list_analysis_options(request, response, admission)
+    q = select(Analysis).where(Analysis.workspace_id == admission.workspace_id)
+    if project_id:
+        q = q.where(Analysis.project_id == project_id)
+    if site_id:
+        q = q.where(Analysis.site_id == site_id)
+    if status:
+        q = q.where(Analysis.status == status)
+
+    q = q.order_by(Analysis.created_at.asc()).limit(limit).offset(offset)
+    result = await admission.session.execute(q)
+    return [
+        {
+            "id": a.id,
+            "workspace_id": a.workspace_id,
+            "project_id": a.project_id,
+            "site_id": a.site_id,
+            "name": a.name,
+            "skill_name": a.skill_name,
+            "status": a.status,
+            "metadata_json": a.metadata_json,
+            "created_at": a.created_at.isoformat() if a.created_at else None,
+            "updated_at": a.updated_at.isoformat() if a.updated_at else None,
+        }
+        for a in result.scalars().all()
+    ]
 
 
 @router.post("/analyses")

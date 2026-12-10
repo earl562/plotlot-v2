@@ -12,6 +12,7 @@ const DESKTOP_CHROME = { ...devices["Desktop Chrome"] };
 const TASK8_ROLE_MATRIX = process.argv.some((argument) => argument.includes("tenant-role-matrix.spec.ts"));
 const TASK8_WEBSERVER = {
   command: "node tests/task8-local-auth-webserver.mjs",
+  gracefulShutdown: { signal: "SIGTERM" as const, timeout: 10_000 },
   env: {
     NEXT_TELEMETRY_DISABLED: "1",
   },

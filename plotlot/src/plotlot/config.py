@@ -1,5 +1,6 @@
 """PlotLot configuration — all external service credentials and settings."""
 
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse, urlunparse
 
 from typing import Literal
@@ -15,6 +16,9 @@ class ProductionIdentityConfigurationError(ValueError):
 
 
 class Settings(BaseSettings):
+    mecklenburg_gis_directory: Path | None = Field(
+        default=None, validation_alias="PLOTLOT_MECKLENBURG_GIS_DIRECTORY"
+    )
     deployment_environment: Literal["development", "test", "production"] = Field(
         default="development",
         validation_alias=AliasChoices("PLOTLOT_ENVIRONMENT", "PLOTLOT_ENV", "ENVIRONMENT"),
@@ -150,6 +154,7 @@ class Settings(BaseSettings):
     # RentCast — keyed comparable-sales API (fallback comps where no open GIS
     # sales layer exists, e.g. San Diego). Free tier ~50 req/mo.
     rentcast_api_key: str = ""
+    rentcast_enabled: bool = False
 
     # Sentry
     sentry_dsn: str = ""

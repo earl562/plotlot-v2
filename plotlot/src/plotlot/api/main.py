@@ -136,10 +136,10 @@ class APIVersionMiddleware(BaseHTTPMiddleware):
 
 
 class CorrelationIDMiddleware(BaseHTTPMiddleware):
-    """Set correlation ID from X-Request-ID header or generate a new one."""
+    """Issue a fresh server trace ID. Public correlation headers are untrusted input."""
 
     async def dispatch(self, request: Request, call_next):
-        cid = request.headers.get("x-request-id", str(uuid.uuid4()))
+        cid = str(uuid.uuid4())
         token = correlation_id.set(cid)
         try:
             response = await call_next(request)

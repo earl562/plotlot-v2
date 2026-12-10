@@ -200,8 +200,9 @@ async def test_run_full_analysis_success():
     assert result["zoning_district"] == "RM-25"
     assert result["max_density_units_per_acre"] == 25.0
     assert result["max_units"] == 8
-    assert result["max_land_price"] == 850000.0
-    assert "full_report" in result
+    assert result["pricing_status"] == "unpriced" and result["release_status"] == "blocked"
+    assert not {"max_land_price", "cost_per_door", "full_report"} & result.keys()
+    assert "850000" not in str(result)
 
 
 async def test_run_full_analysis_none_report():
@@ -220,7 +221,7 @@ async def test_run_full_analysis_exception_returns_error_dict():
         result = await run_full_analysis("123 Main St")
 
     assert "error" in result
-    assert "geocode API down" in result["error"]
+    assert result["error"] == "Analysis lookup unavailable"
     assert result["address"] == "123 Main St"
 
 
@@ -245,7 +246,7 @@ async def test_run_full_analysis_missing_optional_fields():
 
     assert result["municipality"] == "Empty Town"
     assert result["max_units"] is None
-    assert result["max_land_price"] is None
+    assert result["pricing_status"] == "unpriced"
 
 
 # ── run_full_analysis: data_status anti-hallucination contract ────────────────
@@ -542,7 +543,11 @@ async def test_get_coverage_municipality_fields():
 
 
 async def test_get_comparable_sales_success():
-    comp_result = _FakeCompAnalysis()
+    comp_result = _FakeCompAnalysis(
+        comparables=[
+            {"sale_price": 210000, "sale_date": "2025-04-03", "adjustments": {"internal": 123456}}
+        ]
+    )
 
     with patch("plotlot.mcp.server.find_comparables", AsyncMock(return_value=comp_result)):
         result = await get_comparable_sales(37.5, -122.0, county="San Mateo", state="CA")
@@ -551,9 +556,11 @@ async def test_get_comparable_sales_success():
     assert result["lng"] == -122.0
     assert result["state"] == "CA"
     assert result["county"] == "San Mateo"
-    assert result["median_price_per_acre"] == 120000.0
-    assert result["estimated_land_value"] == 480000.0
-    assert result["comparable_count"] == 0
+    assert result["comparables"] == [{"sale_price": 210000, "sale_date": "2025-04-03"}]
+    assert result["review_status"] == "unreviewed-candidates"
+    assert result["pricing_status"] == "unpriced"
+    assert not {"estimated_land_value", "adv_per_unit", "median_price_per_acre"} & result.keys()
+    assert result["comparable_count"] == 1
     assert "error" not in result
 
 
@@ -566,12 +573,46 @@ async def test_get_comparable_sales_requires_county():
     assert result["comparables"] == []
 
 
+async def test_priority_county_agent_uses_resolved_parcel_and_separates_unclassified_sales():
+    from plotlot.core.types import PropertyRecord, ComparableSale, CompAnalysis
+
+    parcel = PropertyRecord(county="Broward", folio="504210140030", lat=26.1237, lng=-80.1430)
+    sale = ComparableSale(sale_price=210000, sale_date="2026-02-12", parcel_folio="504210140031")
+    with (
+        patch("plotlot.property.lookup_property", AsyncMock(return_value=parcel)),
+        patch(
+            "plotlot.mcp.server.find_comparables",
+            AsyncMock(return_value=CompAnalysis(unclassified_sale_candidates=[sale])),
+        ) as find,
+    ):
+        result = await get_comparable_sales(
+            0, 0, "Broward County", subject_address="100 N Andrews Ave, Fort Lauderdale, FL"
+        )
+    assert find.await_args.args[0] == parcel
+    assert (result["lat"], result["lng"]) == (parcel.lat, parcel.lng)
+    assert result["pricing_status"] == "unpriced"
+    assert result["comparables"] == result["unit_comparables"] == []
+    assert [s["sale_date"] for s in result["unclassified_sale_candidates"]] == ["2026-02-12"]
+
+
+async def test_priority_county_agent_will_not_search_sales_from_an_unresolved_address():
+    with (
+        patch("plotlot.property.lookup_property", AsyncMock(return_value=None)),
+        patch("plotlot.mcp.server.find_comparables", AsyncMock()) as find,
+    ):
+        result = await get_comparable_sales(
+            26, -80, "Broward County", subject_address="not an exact parcel"
+        )
+    assert result["pricing_status"] == "unpriced" and "error" in result
+    find.assert_not_awaited()
+
+
 async def test_get_comparable_sales_exception_returns_error():
     with patch(
         "plotlot.mcp.server.find_comparables",
         AsyncMock(side_effect=RuntimeError("ArcGIS timeout")),
     ):
-        result = await get_comparable_sales(25.7, -80.2, county="Miami-Dade", state="FL")
+        result = await get_comparable_sales(26.7, -80.2, county="Palm Beach", state="FL")
 
     assert "error" in result
     assert "ArcGIS timeout" in result["error"]
@@ -582,14 +623,16 @@ async def test_get_comparable_sales_default_state_is_fl():
     comp_result = _FakeCompAnalysis()
     captured: dict = {}
 
-    async def _mock_comps(prop, state):
+    async def _mock_comps(prop, state, radius_miles=3.0):
         captured["state"] = state
+        captured["radius_miles"] = radius_miles
         return comp_result
 
     with patch("plotlot.mcp.server.find_comparables", _mock_comps):
-        await get_comparable_sales(25.7, -80.2, county="Miami-Dade")
+        await get_comparable_sales(26.7, -80.2, county="Palm Beach", radius_miles=0.75)
 
     assert captured["state"] == "FL"
+    assert captured["radius_miles"] == 0.75
 
 
 async def test_get_comparable_sales_result_fields():
@@ -603,10 +646,8 @@ async def test_get_comparable_sales_result_fields():
         "lng",
         "state",
         "comparable_count",
-        "median_price_per_acre",
-        "estimated_land_value",
-        "adv_per_unit",
-        "confidence",
+        "pricing_status",
+        "review_status",
         "comparables",
     ):
         assert fld in result, f"missing field: {fld}"

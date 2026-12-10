@@ -7,30 +7,17 @@ depend on HTTP requests, SSE envelopes, browser state, or chat session memory.
 
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
-from typing import Any, cast
+import asyncio
+import math
+import re
+from typing import Any, Literal
+
+from plotlot.core.types import ZoningReport
 
 from plotlot.harness.runtime import HarnessRuntime
 from plotlot.land_use.models import ToolContext
 
 MAX_SCREEN_ADDRESSES = 20
-
-
-def _jsonable(value: Any) -> Any:
-    """Convert dataclass/Pydantic-rich domain values into JSON-compatible values."""
-
-    if value is None:
-        return None
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        return model_dump(mode="json")
-    if is_dataclass(value) and not isinstance(value, type):
-        return asdict(cast(Any, value))
-    if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return [_jsonable(item) for item in value]
-    return value
 
 
 def _optional_number(args: dict[str, Any], key: str) -> float | None:
@@ -148,82 +135,88 @@ async def handle_analyze_upzoning(args: dict[str, Any], context: ToolContext) ->
     }
 
 
-def serialize_analysis_report(report: Any) -> dict[str, Any]:
-    """Shape a deep deterministic report into the stable agent decision contract."""
+def _withheld() -> dict[str, str]:
+    # No legacy report or ToolContext approval ID attests a current released revision.
+    return {"status": "withheld", "reason": "no-released-revision"}
 
-    property_record = report.property_record
-    density = report.density_analysis
-    verification = report.extraction_verification
-    comps = report.comp_analysis
-    pro_forma = report.pro_forma
 
-    by_right = {
-        "max_units": density.max_units if density else None,
-        "governing_constraint": density.governing_constraint if density else "unknown",
-        "confidence": density.confidence if density else "low",
-        "origin": density.origin if density else "unknown",
-        "verification": verification.overall if verification else "unverified",
-        "offer_is_provisional": (verification.offer_is_provisional if verification else True),
-        "constraints": _jsonable(density.constraints) if density else [],
-        "notes": list(density.notes) if density else [],
-    }
+def _place(value: object) -> str | None:
+    # Names, not narrative notes or arbitrary provider records.
+    return (
+        value
+        if isinstance(value, str)
+        and re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ .'-]{0,79}", value)
+        else None
+    )
 
-    adv_per_unit = None
-    adv_source = ""
-    if pro_forma is not None:
-        adv_per_unit = pro_forma.adv_per_unit
-        adv_source = pro_forma.adv_source
-    elif comps is not None:
-        adv_per_unit = comps.adv_per_unit
-        adv_source = comps.adv_source
 
-    valuation = {
-        "estimated_land_value": comps.estimated_land_value if comps else None,
-        "land_value_range": (
-            [comps.estimated_land_value_low, comps.estimated_land_value_high] if comps else None
-        ),
-        "adv_per_unit": adv_per_unit,
-        "adv_source": adv_source,
-        "gross_development_value": (pro_forma.gross_development_value if pro_forma else None),
-        "max_land_price_residual": pro_forma.max_land_price if pro_forma else None,
-        "impact_fees_per_unit": pro_forma.impact_fees_per_unit if pro_forma else None,
-        "cost_per_door": pro_forma.cost_per_door if pro_forma else None,
-        "construction_cost_psf": (pro_forma.construction_cost_psf if pro_forma else None),
-        "market": pro_forma.market if pro_forma else "",
-    }
+def _number(value: object, low: float, high: float) -> float | None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (float, int))
+        or not low <= value <= high
+        or not math.isfinite(value)
+    ):
+        return None
+    return value
 
+
+def serialize_analysis_report(report: ZoningReport, *, address: str) -> dict[str, Any]:
+    """A legacy fact-only projection, never an evaluator result or release authority."""
+    record, density, verification = (
+        report.property_record,
+        report.density_analysis,
+        report.extraction_verification,
+    )
+    checked = (
+        verification is not None
+        and verification.overall == "verified"
+        and not verification.offer_is_provisional
+    )
+    units = (
+        density.max_units
+        if checked and density and type(density.max_units) is int and density.max_units >= 0
+        else None
+    )
+    flood = report.site_risk.flood_zone if report.site_risk else None
+    zone = (
+        flood.zone
+        if flood
+        and re.fullmatch(
+            r"(?:A(?:[1-9]|[12][0-9]|30|E|H|O|R|99)?|V(?:[1-9]|[12][0-9]|30|E)?|[BCDX])",
+            flood.zone or "",
+        )
+        else None
+    )
+    area = _number(record.lot_size_sqft, 0, 1e13) if record else None
+    lot_source = (
+        record.lot_size_source
+        if record and record.lot_size_source in ("assessor", "geometry")
+        else None
+    )
     return {
         "status": "success",
-        "address": report.formatted_address or report.address,
-        "municipality": report.municipality,
-        "county": report.county,
-        "state": report.state,
-        "lat": report.lat,
-        "lng": report.lng,
-        "zoning_code": report.zoning_district,
-        "zoning_description": report.zoning_description,
-        "allowed_uses": list(report.allowed_uses),
-        "conditional_uses": list(report.conditional_uses),
-        "prohibited_uses": list(report.prohibited_uses),
-        "owner": property_record.owner if property_record else "",
-        "lot_size_sqft": property_record.lot_size_sqft if property_record else None,
-        "lot_size_source": property_record.lot_size_source if property_record else "",
-        "property_record": _jsonable(property_record),
-        "by_right": by_right,
-        "valuation": valuation,
-        "sensitivity": _jsonable(report.sensitivity),
-        "entitlement": _jsonable(report.entitlement),
-        "site_risk": _jsonable(report.site_risk),
-        "coastal_height_overlay": _jsonable(report.coastal_overlay),
-        "ca_upside": _jsonable(report.density_uplift),
-        "development_activity": _jsonable(report.development_signals) or {},
-        "entitlement_timeline_risk": _jsonable(report.entitlement_timeline_risk),
-        "opposition_risk": _jsonable(report.opposition_risk),
-        "source_refs": _jsonable(report.source_refs) or [],
-        "claims": _jsonable(report.claims) or [],
-        "warnings": list(report.warnings),
-        "sources": list(report.sources),
-        "confidence": report.confidence,
+        "address": address,
+        "municipality": _place(report.municipality),
+        "county": _place(report.county),
+        "state": report.state if re.fullmatch(r"[A-Z]{2}", report.state or "") else None,
+        "lat": _number(report.lat, -90, 90),
+        "lng": _number(report.lng, -180, 180),
+        "zoning_code": report.zoning_district
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9./()-]{0,23}", report.zoning_district or "")
+        else None,
+        "lot_size_sqft": area if area and lot_source else None,
+        "lot_size_source": lot_source,
+        "by_right": {
+            "max_units": units,
+            "verification": "extraction-checked-only" if units is not None else "unverified",
+            "legal_capacity": "not-adjudicated",
+        },
+        "flood_zone": zone,
+        "flood_risk": flood.risk_level
+        if flood and zone and flood.risk_level in ("high", "moderate", "minimal")
+        else None,
+        "valuation": _withheld(),
     }
 
 
@@ -239,15 +232,11 @@ async def handle_analyze_property(args: dict[str, Any], context: ToolContext) ->
 
     try:
         report = await analyze_property_deep(address)
-    except Exception as exc:
-        return {
-            "status": "error",
-            "message": f"Analysis failed: {type(exc).__name__}: {exc}"[:300],
-        }
-
-    if report is None:
-        return {"status": "not_found", "message": f"Could not analyze: {address}"}
-    return serialize_analysis_report(report)
+        if report is None:
+            return {"status": "not_found", "message": "Property could not be analyzed."}
+        return serialize_analysis_report(report, address=address)
+    except Exception:
+        return {"status": "error", "message": "Property analysis is temporarily unavailable."}
 
 
 def _normalized_addresses(raw: Any) -> list[str]:
@@ -270,97 +259,118 @@ def _normalized_addresses(raw: Any) -> list[str]:
     return unique
 
 
-def _screening_row(result: Any) -> dict[str, Any]:
-    return {
-        "address": result.address,
-        "score": round(result.score),
-        "max_units": result.max_units,
-        "max_land_price": (
-            round(result.max_land_price) if result.max_land_price is not None else None
-        ),
-        "zoning": result.zoning_district,
-        "county": result.county,
-        "state": result.state,
-        "lot_size_sqft": result.lot_size_sqft,
-        "offer_is_provisional": result.offer_is_provisional,
-        "reasons": list(result.reasons),
-    }
+def _screen_reasons(row: dict[str, Any], args: dict[str, Any]) -> list[str]:
+    reasons = []
+    for key, field in (
+        ("states", "state"),
+        ("counties", "county"),
+        ("zoning_prefixes", "zoning_code"),
+    ):
+        wanted = args.get(key)
+        if not wanted:
+            continue
+        actual = (row[field] or "").casefold()
+        criteria = [s.strip().casefold() for s in wanted if isinstance(s, str) and s.strip()]
+        if key == "counties":
+            actual = actual.removesuffix(" county")
+            criteria = [s.removesuffix(" county") for s in criteria]
+        match = bool(actual) and (
+            any(actual.startswith(s) for s in criteria)
+            if key == "zoning_prefixes"
+            else actual in criteria
+        )
+        if not match:
+            reasons.append(field + "-not-matched")
+    for key, v in (
+        ("min_lot_sqft", row["lot_size_sqft"]),
+        ("max_lot_sqft", row["lot_size_sqft"]),
+        ("min_units", row["by_right"]["max_units"]),
+    ):
+        cutoff = args.get(key)
+        if cutoff is not None and (
+            v is None or (v > cutoff if key.startswith("max") else v < cutoff)
+        ):
+            reasons.append(key + "-not-matched")
+    if args.get("exclude_high_flood_risk") and row["flood_risk"] not in ("minimal", "moderate"):
+        reasons.append("flood-risk-high-or-unknown")
+    if (
+        args.get("require_verified")
+        and row["by_right"]["verification"] != "extraction-checked-only"
+    ):
+        reasons.append("extraction-not-verified")
+    return reasons
+
+
+async def screen_property_facts(
+    address: str, args: dict[str, Any]
+) -> tuple[Literal["qualified", "rejected", "error"], dict[str, Any]]:
+    """Project and filter one address without price-derived data; callers own concurrency."""
+    from plotlot.pipeline.analyze import analyze_property_full
+
+    if args.get("min_residual") is not None:
+        return "error", {"address": address, "error": "price-filter-withheld"}
+    try:
+        report = await asyncio.wait_for(analyze_property_full(address, with_comps=False), 90.0)
+        if report is None:
+            return "error", {"address": address, "error": "property-unavailable"}
+        row = serialize_analysis_report(report, address=address)
+        reasons = _screen_reasons(row, args)
+        facts = {
+            "address": address,
+            "max_units": row["by_right"]["max_units"],
+            "verification": row["by_right"]["verification"],
+            "legal_capacity": "not-adjudicated",
+            "zoning": row["zoning_code"],
+            "county": row["county"],
+            "state": row["state"],
+            "lot_size_sqft": row["lot_size_sqft"],
+        }
+        if reasons:
+            return "rejected", {**facts, "reasons": reasons}
+        return "qualified", facts
+    except Exception:
+        return "error", {"address": address, "error": "property-unavailable"}
 
 
 async def handle_screen_properties(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
-    """Screen a bounded address set against a deterministic acquisition buy box."""
-
+    """Only factual criteria may select or order legacy results. Never rank or truncate by budget."""
     del context
-    from plotlot.pipeline.analyze import analyze_property_full
-    from plotlot.pipeline.screening import BuyBox, screen_addresses
 
     addresses = _normalized_addresses(args.get("addresses"))
     if not addresses:
+        return {"status": "error", "message": "Provide at least one address to screen."}
+    if args.get("min_residual") is not None:
         return {
             "status": "error",
-            "message": "Provide at least one address to screen.",
+            "message": "Acquisition-price filters require a released decision.",
+            "valuation": _withheld(),
         }
+    sem = asyncio.Semaphore(4)
 
-    buy_box = BuyBox(
-        states=args.get("states") or [],
-        counties=args.get("counties") or [],
-        zoning_prefixes=args.get("zoning_prefixes") or [],
-        min_lot_sqft=args.get("min_lot_sqft"),
-        max_lot_sqft=args.get("max_lot_sqft"),
-        min_units=args.get("min_units"),
-        min_residual=args.get("min_residual"),
-        exclude_high_flood_risk=bool(args.get("exclude_high_flood_risk", False)),
-        require_verified=bool(args.get("require_verified", False)),
-        max_results=_bounded_int(
-            args.get("max_results"),
-            default=25,
-            minimum=1,
-            maximum=100,
-        ),
-    )
+    async def one(address: str):
+        async with sem:
+            return await screen_property_facts(address, args)
 
-    async def analyze(address: str):
-        return await analyze_property_full(address, with_comps=False)
-
-    try:
-        batch = await screen_addresses(
-            addresses,
-            buy_box,
-            analyze,
-            concurrency=4,
-            per_item_timeout=90.0,
-        )
-    except Exception as exc:
-        return {
-            "status": "error",
-            "message": f"Screening failed: {type(exc).__name__}: {exc}"[:300],
-        }
-
+    # gather yields input order regardless of scheduling/latency; apply cap only afterwards.
+    rows = await asyncio.gather(*(one(a) for a in addresses))
+    groups = {
+        status: [row for kind, row in rows if kind == status]
+        for status in ("qualified", "rejected", "error")
+    }
+    cap = _bounded_int(args.get("max_results"), default=25, minimum=1, maximum=100)
     return {
         "status": "success",
-        "screened": batch.total,
-        "qualified_count": batch.qualified_count,
-        "qualified": [_screening_row(item) for item in batch.qualified],
-        "rejected_count": len(batch.rejected),
+        "screened": len(rows),
+        "order": "input-order",
+        "valuation": _withheld(),
+        "qualified_count": len(groups["qualified"]),
+        "qualified": groups["qualified"][:cap],
+        "rejected_count": len(groups["rejected"]),
         "rejected_sample": [
-            {
-                "address": item.address,
-                "reasons": list(item.reasons),
-            }
-            for item in batch.rejected[:5]
+            {"address": row["address"], "reasons": row["reasons"]} for row in groups["rejected"][:5]
         ],
-        "error_count": len(batch.errors),
-        "error_sample": [
-            {
-                "address": item.address,
-                "error": item.error,
-            }
-            for item in batch.errors[:5]
-        ],
-        "grounding_note": (
-            "Rankings come from the deterministic residual offer. "
-            "Rows marked offer_is_provisional rely on unverified unit drivers."
-        ),
+        "error_count": len(groups["error"]),
+        "error_sample": groups["error"][:5],
     }
 
 

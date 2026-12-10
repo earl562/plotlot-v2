@@ -45,6 +45,18 @@ _RC_RESPONSE = {
 
 
 class TestRentcastProvider:
+    async def test_stored_key_does_not_enable_network_access(self):
+        from plotlot.pipeline import comps_rentcast
+
+        with (
+            patch.object(comps_rentcast.settings, "rentcast_enabled", False),
+            patch.object(comps_rentcast.settings, "rentcast_api_key", "fixture-key"),
+            patch("httpx.AsyncClient") as client,
+        ):
+            subject = PropertyRecord(county="Broward", lat=26.1, lng=-80.2)
+            assert await comps_rentcast.fetch_rentcast_comps(subject) is None
+            client.assert_not_called()
+
     async def test_returns_comp_analysis_with_adv_from_comps(self):
         from plotlot.pipeline import comps_rentcast
 
@@ -52,6 +64,7 @@ class TestRentcastProvider:
         with (
             patch.object(comps_rentcast.settings, "rentcast_api_key", "k"),
             patch("httpx.AsyncClient", return_value=_mock_http(_RC_RESPONSE)),
+            patch.object(comps_rentcast.settings, "rentcast_enabled", True),
         ):
             ca = await comps_rentcast.fetch_rentcast_comps(subject)
 
@@ -75,6 +88,7 @@ class TestRentcastProvider:
         with (
             patch.object(comps_rentcast.settings, "rentcast_api_key", "k"),
             patch("httpx.AsyncClient", return_value=_mock_http({"comparables": []})),
+            patch.object(comps_rentcast.settings, "rentcast_enabled", True),
         ):
             assert await comps_rentcast.fetch_rentcast_comps(subject) is None
 
@@ -89,6 +103,7 @@ class TestRentcastProvider:
         with (
             patch.object(comps_rentcast.settings, "rentcast_api_key", "k"),
             patch("httpx.AsyncClient", return_value=client),
+            patch.object(comps_rentcast.settings, "rentcast_enabled", True),
         ):
             assert await comps_rentcast.fetch_rentcast_comps(subject) is None
 

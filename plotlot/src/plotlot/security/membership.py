@@ -24,6 +24,12 @@ async def resolve_actor_membership(actor: Actor) -> Actor | None:
     finally:
         await session.close()
 
+    return actor_with_persisted_role(actor, actor.tenant_id, role_value)
+
+
+def actor_with_persisted_role(
+    actor: Actor, workspace_id: str, role_value: str | None
+) -> Actor | None:
     if role_value is None:
         return None
     role_text = str(role_value)
@@ -35,8 +41,9 @@ async def resolve_actor_membership(actor: Actor) -> Actor | None:
         return None
     return Actor(
         user_id=actor.user_id,
-        tenant_id=actor.tenant_id,
+        tenant_id=workspace_id,
         role=role,
         capabilities=capabilities_for_role(role),
         email=actor.email,
+        token_reference=actor.token_reference,
     )

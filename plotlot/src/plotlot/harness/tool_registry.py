@@ -79,9 +79,8 @@ _TOOL_CONTRACTS: dict[str, ToolContract] = {
     "analyze_property": ToolContract(
         name="analyze_property",
         description=(
-            "Full deterministic deal analysis for one address — verified buildable "
-            "units, comps, residual offer, impact fees, site/coastal risk, entitlement "
-            "path, and CA density upside. The grounded engine the agent must cite."
+            "Return parcel and zoning observations for one address. A unit screen is not "
+            "a legal capacity determination. This tool provides no valuation or private reports."
         ),
         risk_class=ToolRiskClass.READ_ONLY,
         input_schema={
@@ -149,8 +148,8 @@ _TOOL_CONTRACTS: dict[str, ToolContract] = {
     "screen_properties": ToolContract(
         name="screen_properties",
         description=(
-            "Batch buy-box screening across many addresses; returns qualified deals "
-            "ranked by the deterministic residual max land offer."
+            "Screen parcel observations against non-financial criteria, in input order. "
+            "No acquisition prices, financial filters, or value-based rankings are provided."
         ),
         risk_class=ToolRiskClass.EXPENSIVE_READ,
         input_schema={
@@ -167,7 +166,6 @@ _TOOL_CONTRACTS: dict[str, ToolContract] = {
                 "min_lot_sqft": {"type": "number"},
                 "max_lot_sqft": {"type": "number"},
                 "min_units": {"type": "integer"},
-                "min_residual": {"type": "number"},
                 "require_verified": {"type": "boolean"},
                 "exclude_high_flood_risk": {"type": "boolean"},
                 "max_results": {"type": "integer", "minimum": 1, "maximum": 100},

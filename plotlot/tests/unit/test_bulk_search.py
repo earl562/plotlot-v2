@@ -218,7 +218,7 @@ class TestNormalizeRecord:
         """MDC raw attributes normalize to standard schema."""
         attrs = {
             "FOLIO": "3422120000010",
-            "TRUE_SITE_ADDR": "171 NE 209 TER",
+            "TRUE_SITE_ADDR_NO_UNIT": "171 NE 209 TER",
             "TRUE_SITE_CITY": "MIAMI GARDENS",
             "TRUE_OWNER1": "JOHN DOE",
             "DOR_CODE_CUR": "0000",
@@ -285,7 +285,7 @@ class TestNormalizeRecord:
         """Missing geometry produces None lat/lng."""
         attrs = {
             "FOLIO": "123",
-            "TRUE_SITE_ADDR": "A",
+            "TRUE_SITE_ADDR_NO_UNIT": "A",
             "TRUE_SITE_CITY": "B",
             "TRUE_OWNER1": "C",
             "DOR_CODE_CUR": "0000",
@@ -313,7 +313,7 @@ class TestBulkPropertySearch:
             {
                 "attributes": {
                     "FOLIO": f"F{i}",
-                    "TRUE_SITE_ADDR": f"{i} MAIN ST",
+                    "TRUE_SITE_ADDR_NO_UNIT": f"{i} MAIN ST",
                     "TRUE_SITE_CITY": "MIAMI",
                     "TRUE_OWNER1": "OWNER",
                     "DOR_CODE_CUR": "0000",
@@ -346,7 +346,7 @@ class TestBulkPropertySearch:
             {
                 "attributes": {
                     "FOLIO": f"F{i}",
-                    "TRUE_SITE_ADDR": f"{i} ST",
+                    "TRUE_SITE_ADDR_NO_UNIT": f"{i} ST",
                     "TRUE_SITE_CITY": "MIAMI",
                     "TRUE_OWNER1": "O",
                     "DOR_CODE_CUR": "0000",
@@ -388,7 +388,7 @@ class TestBulkPropertySearch:
             {
                 "attributes": {
                     "FOLIO": f"F{i}",
-                    "TRUE_SITE_ADDR": f"{i} ST",
+                    "TRUE_SITE_ADDR_NO_UNIT": f"{i} ST",
                     "TRUE_SITE_CITY": "MIAMI",
                     "TRUE_OWNER1": "O",
                     "DOR_CODE_CUR": "0000",

@@ -189,6 +189,7 @@ class ComparableSaleResponse(BaseModel):
     price_per_acre: float = 0.0
     price_per_unit: float | None = None
     adjustments: dict[str, float] = {}
+    parcel_folio: str | None = None
 
 
 class CompAnalysisResponse(BaseModel):

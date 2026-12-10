@@ -58,18 +58,19 @@ class TestHealthEndpoint:
         assert result["runtime"]["startup_mode"] == "healthy"
         assert result["runtime"]["startup_warnings"] == []
 
-    async def test_health_degraded_on_db_failure(self):
+    async def test_health_degraded_on_db_failure(self, monkeypatch):
         """Health returns degraded when DB is unreachable."""
-        from plotlot.api.main import _runtime_health, health
+        from plotlot.api.main import _runtime_health, health, settings
 
-        _runtime_health["startup_mode"] = "degraded"
-        _runtime_health["startup_warnings"] = ["database_unavailable"]
+        monkeypatch.setattr(settings, "database_url", "postgresql://staging-db.invalid/health_test")
+        monkeypatch.setitem(_runtime_health, "startup_mode", "degraded")
+        monkeypatch.setitem(_runtime_health, "startup_warnings", ["database_unavailable"])
         with patch("plotlot.api.main.get_session", side_effect=ConnectionError("refused")):
             result = await health()
 
         assert result["status"] == "degraded"
         assert "error" in result["checks"]["database"]
-        assert result["database_target"]["host"] == "localhost"
+        assert result["database_target"]["host"] == "staging-db.invalid"
         assert result["capabilities"]["db_backed_analysis_ready"] is False
         assert result["capabilities"]["portfolio_ready"] is False
         assert (

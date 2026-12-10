@@ -118,8 +118,11 @@ function LandDealHero({ report }: { report: ZoningReportData }) {
   const maxOffer = pf?.max_land_price ?? 0;
   const rlvPerDoor = maxUnits > 0 && maxOffer > 0 ? maxOffer / maxUnits : 0;
   const gdv = pf?.gross_development_value ?? 0;
-  const totalCost = (pf?.hard_costs ?? 0) + (pf?.soft_costs ?? 0) + maxOffer;
-  const devMargin = gdv > 0 ? ((gdv - totalCost) / gdv) * 100 : null;
+  const totalCost =
+    pf?.hard_costs != null && pf.soft_costs != null && pf.max_land_price != null
+      ? pf.hard_costs + pf.soft_costs + pf.max_land_price
+      : null;
+  const devMargin = gdv > 0 && totalCost != null ? ((gdv - totalCost) / gdv) * 100 : null;
   const governing = da?.governing_constraint?.replace(/_/g, " ") || "N/A";
 
   return (

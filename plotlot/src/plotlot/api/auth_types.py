@@ -66,6 +66,7 @@ class Actor:
     role: IdentityRole
     capabilities: frozenset[Capability]
     email: str | None = None
+    token_reference: str | None = None
 
     def as_request_user(self) -> dict[str, str | None | frozenset[Capability]]:
         """Return the legacy request-state shape consumed by existing routes."""
@@ -74,6 +75,7 @@ class Actor:
             "tenant_id": self.tenant_id,
             "role": self.role.value,
             "email": self.email,
+            "token_reference": self.token_reference,
             "capabilities": self.capabilities,
         }
 

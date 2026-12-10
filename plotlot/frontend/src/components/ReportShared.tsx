@@ -232,8 +232,11 @@ export function ComparableSalesSection({ report }: { report: ZoningReportData })
           </thead>
           <tbody>
             {comp.comparables.map((c) => (
-              <tr key={`${c.address}-${c.sale_date}-${c.sale_price}`} className="border-t border-[var(--border)]">
-                <td className="px-3 py-2 text-[var(--text-secondary)]">{c.address || "N/A"}</td>
+              <tr key={`${c.parcel_folio || c.address}-${c.sale_date}-${c.sale_price}`} className="border-t border-[var(--border)]">
+                <td className="px-3 py-2 text-[var(--text-secondary)]">
+                  {c.address || "N/A"}
+                  {c.parcel_folio && <small className="block">Parcel folio: {c.parcel_folio}</small>}
+                </td>
                 <td className="px-3 py-2 text-right font-medium text-[var(--text-primary)]">${c.sale_price.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
                 <td className="px-3 py-2 text-right text-[var(--text-secondary)]">${c.price_per_acre.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
                 <td className="px-3 py-2 text-right text-[var(--text-muted)]">{c.distance_miles.toFixed(1)} mi</td>

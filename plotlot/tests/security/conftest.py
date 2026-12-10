@@ -2,6 +2,11 @@ from hashlib import sha256
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.security.test_identity_screen import analysis as analysis
+from tests.security.test_workspace_admission import (
+    migrated as migrated,
+    sign as sign,
+)
 
 from plotlot.api.main import app
 from plotlot.api.releases import get_release_workflow

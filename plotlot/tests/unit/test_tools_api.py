@@ -46,6 +46,40 @@ async def test_list_tools_returns_contracts(client):
 
 
 @pytest.mark.asyncio
+async def test_provider_failure_is_correlated_without_disclosing_detail(client, monkeypatch):
+    from plotlot.storage.models import ToolRun
+
+    session = FakeSession()
+    marker = "synthetic-provider-diagnostic"
+    monkeypatch.setattr("plotlot.api.tools.get_session", AsyncMock(return_value=session))
+    monkeypatch.setattr(
+        "plotlot.retrieval.geocode.geocode_address", AsyncMock(side_effect=RuntimeError(marker))
+    )
+
+    response = await client.post(
+        "/api/v1/tools/call",
+        json={
+            "tool_name": "geocode_address",
+            "workspace_id": "ws_test",
+            "run_id": "caller-label-not-for-traces",
+            "arguments": {"address": "Synthetic parcel", "private-input-label": "test-only"},
+        },
+    )
+    assert response.status_code == 200
+    row = response.json()
+    (stored,) = [obj for obj in session.added if isinstance(obj, ToolRun)]
+    assert row["status"] == stored.status == "error"
+    assert row["result"] is None and row["evidence_ids"] == []
+    assert marker not in response.text and marker not in str(stored.error_message)
+    start, end = row["events"]
+    assert (start["kind"], end["kind"]) == ("tool_call", "tool_result")
+    assert start["payload"]["attempt_id"] == end["payload"]["attempt_id"] == row["tool_run_id"]
+    assert end["payload"]["status"] == "error"
+    assert "private-input-label" not in str(row["events"])
+    assert "caller-label-not-for-traces" not in str(row["events"])
+
+
+@pytest.mark.asyncio
 async def test_tools_call_geocode_matches_mcp_adapter(client):
     from plotlot.harness.default_runtime import get_default_runtime
     from plotlot.harness.mcp_adapter import MCPAdapter

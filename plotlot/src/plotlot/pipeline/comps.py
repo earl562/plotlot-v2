@@ -15,8 +15,10 @@ land comps so structures don't inflate land $/acre.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -74,6 +76,7 @@ _BLDG_AREA_FIELDS = {
     "TOT_LVG_AR",
     "TOT_LVG_AREA",
     "HEATED_AREA",
+    "BUILDING_HEATED_AREA",
     "LIVING_AREA",
     "GLA",
     "BLDG_AREA",
@@ -152,17 +155,17 @@ def _parse_sale_date(val: object) -> str:
 def _within_months(date_str: str, months: int, now: datetime | None = None) -> bool:
     """True if ``date_str`` (YYYY-MM-DD) is within ``months`` of ``now``.
 
-    Unknown or unparseable dates return True (we don't exclude on missing data).
+    A dated, completed sale is required to establish recency.
     """
     if not date_str:
-        return True
+        return False
     now = now or datetime.now(timezone.utc)
     try:
         d = datetime.strptime(date_str[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
     except ValueError:
-        return True
+        return False
     cutoff = now - timedelta(days=round(months * _DAYS_PER_MONTH))
-    return d >= cutoff
+    return cutoff.date() <= d.date() <= now.date()
 
 
 def _is_arms_length(price: float) -> bool:
@@ -200,8 +203,7 @@ def _classify_improved(
 ) -> tuple[bool, int]:
     """Classify a sale as improved (has a structure) and return its unit count.
 
-    Returns (is_improved, units). Units defaults to 1 for an improved parcel
-    with no explicit unit count (i.e. a single-family home).
+    Returns (is_improved, units). Zero means no supported unit count.
     """
     units = safe_float(attrs.get(units_field)) if units_field else 0.0
     bldg_area = safe_float(attrs.get(bldg_area_field)) if bldg_area_field else 0.0
@@ -209,7 +211,9 @@ def _classify_improved(
     imprv = safe_float(attrs.get(imprv_field)) if imprv_field else 0.0
 
     is_improved = bldg_area > 0 or year > 1800 or imprv > 0 or units >= 1
-    unit_count = int(units) if units >= 1 else (1 if is_improved else 0)
+    unit_count = (
+        int(units) if math.isfinite(units) and units >= 1 and float(units).is_integer() else 0
+    )
     return is_improved, unit_count
 
 
@@ -305,6 +309,7 @@ async def _query_nearby_sales(
     limit: int = 200,
     order_by: str | None = None,
     timeout: float = 20.0,
+    complete_fields: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     """Query an ArcGIS layer for sales within a radius bounding box.
 
@@ -337,6 +342,10 @@ async def _query_nearby_sales(
     }
     if order_by:
         params["orderByFields"] = f"{order_by} DESC"
+    if complete_fields:
+        # BCPA's current-year join does not support pagination. Never trust a partial page.
+        del params["resultRecordCount"]
+        params["outFields"] = ",".join(complete_fields)
 
     async with httpx.AsyncClient(timeout=timeout) as client:
         # ArcGIS layer query endpoint is <layer_url>/query. Registered layer URLs
@@ -347,13 +356,49 @@ async def _query_nearby_sales(
         resp.raise_for_status()
         data = resp.json()
 
-    features: list[dict[str, Any]] = data.get("features", [])
+    if not isinstance(data, dict) or "error" in data or not isinstance(data.get("features"), list):
+        raise ValueError("County GIS returned an invalid sales page")
+    if complete_fields and (
+        data.get("exceededTransferLimit", False) is not False or len(data["features"]) >= 1000
+    ):
+        raise ValueError("County GIS returned an incomplete sales page")
+    features: list[dict[str, Any]] = data["features"]
     return features
 
 
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
+
+
+def _valid_mdc_folio(value: str) -> bool:
+    return len(value) == 13 and value.isascii() and value.isdigit()
+
+
+def _independent_mdc_features(
+    features: list[dict[str, Any]], subject_folio: str
+) -> list[dict[str, Any]]:
+    """PaGISView is a latest-sale parcel layer, not a transaction history.
+
+    An identical parcel replay is one observation. If rows disagree after
+    removing row identity, neither is suitable for unattended comp selection.
+    """
+    by_folio: dict[str, dict[str, Any]] = {}
+    conflicted: set[str] = set()
+    for feat in features:
+        attrs = feat.get("attributes", {})
+        folio = str(attrs.get("FOLIO") or "").replace("-", "").strip()
+        if not _valid_mdc_folio(folio) or folio == subject_folio or folio in conflicted:
+            continue
+        normalized = {**attrs, "FOLIO": folio}
+        normalized.pop("OBJECTID", None)
+        row = {"attributes": normalized, "geometry": feat.get("geometry", {})}
+        if folio in by_folio and by_folio[folio] != row:
+            conflicted.add(folio)
+            del by_folio[folio]
+        else:
+            by_folio[folio] = row
+    return list(by_folio.values())
 
 
 def _score_confidence(land_count: int, fraction_recent_6mo: float) -> float:
@@ -380,6 +425,94 @@ async def _try_rentcast_comps(
     except Exception as exc:  # noqa: BLE001
         logger.warning("RentCast comps fallback failed: %s", exc)
         return None
+
+
+async def _broward_sale_candidates(
+    subject: PropertyRecord, now: datetime, months: int, radius_miles: float, max_comps: int
+) -> CompAnalysis:
+    """Annual joined sales are discovery evidence, never vacant-land or completed-home comps."""
+    from plotlot.pipeline.comps_sources import BROWARD_SALES_CATALOG
+
+    result = CompAnalysis()
+    subject_id = subject.folio.strip().upper().replace("-", "")
+    if not re.fullmatch(r"[A-Z0-9]{12}", subject_id) or not subject.lat or not subject.lng:
+        result.notes.append("Broward discovery requires an identified subject folio and location")
+        return result
+    prefix = "SQLGIS02.dbo.BCPA_SALES."
+    polygon_id = "SQLGIS02.DATALAYER.Parcel_Polygons.FOLIO"
+    fields = (polygon_id, prefix + "FOLIO_NUMBER", prefix + "SALE_AMOUNT", prefix + "SALE_DATE")
+    first_year = (now - timedelta(days=round(months * _DAYS_PER_MONTH))).year
+    candidates: dict[tuple[str, str, float], float] = {}
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.get(BROWARD_SALES_CATALOG, params={"f": "json"})
+            response.raise_for_status()
+            layers = response.json()["layers"]
+        for year in range(first_year, now.year + 1):
+            ids = [row["id"] for row in layers if row["name"] == f"{year} Sales"]
+            if len(ids) != 1 or type(ids[0]) is not int or ids[0] < 0:
+                raise ValueError("Missing or ambiguous year")
+            rows = await _query_nearby_sales(
+                f"{BROWARD_SALES_CATALOG}/{ids[0]}",
+                subject.lat,
+                subject.lng,
+                radius_miles,
+                complete_fields=fields,
+            )
+            for row in rows:
+                attrs = row["attributes"]
+                folio = str(attrs.get(polygon_id) or "").strip().upper()
+                if (
+                    not re.fullmatch(r"[A-Z0-9]{12}", folio)
+                    or folio != str(attrs.get(prefix + "FOLIO_NUMBER") or "").strip().upper()
+                    or folio == subject_id
+                ):
+                    continue
+                date = _parse_sale_date(attrs.get(prefix + "SALE_DATE"))
+                price = safe_float(attrs.get(prefix + "SALE_AMOUNT"))
+                point = _feature_latlng(row.get("geometry") or {})
+                if (
+                    not point
+                    or not all(map(math.isfinite, point))
+                    or not (-90 <= point[0] <= 90 and -180 <= point[1] <= 180)
+                    or not math.isfinite(price)
+                    or price <= 0
+                    or date[:4] != str(year)
+                    or not _within_months(date, months, now)
+                ):
+                    continue
+                distance = _haversine_miles(subject.lat, subject.lng, *point)
+                if distance <= radius_miles:
+                    key = (folio, date, price)
+                    if key not in candidates or distance < candidates[key]:
+                        candidates[key] = distance
+    except (
+        httpx.HTTPError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+    ):
+        result.notes.append(
+            "Broward sales search incomplete; check annual layer availability or narrow the radius"
+        )
+        return result
+    ordered = sorted(candidates, key=lambda key: (candidates[key], key))
+    result.unclassified_sale_candidates = [
+        ComparableSale(
+            parcel_folio=folio,
+            sale_date=day,
+            sale_price=price,
+            distance_miles=round(candidates[(folio, day, price)], 2),
+        )
+        for folio, day, price in ordered[:max_comps]
+    ]
+    result.notes.append(
+        f"{len(candidates)} distinct nearby folio/date/price observations; neither deed qualification nor property type at sale verified"
+    )
+    return result
 
 
 async def find_comparables(
@@ -416,7 +549,7 @@ async def find_comparables(
 
     # Prefer a curated per-county source (one registry entry per market), then
     # fall back to generic ArcGIS Hub keyword discovery for unmapped counties.
-    from plotlot.pipeline.comps_sources import resolve_sales_dataset
+    from plotlot.pipeline.comps_sources import BROWARD_SALES_CATALOG, resolve_sales_dataset
 
     sales_info = await resolve_sales_dataset(
         state, subject.county, subject.lat, subject.lng, radius_miles
@@ -435,6 +568,16 @@ async def find_comparables(
         return result
 
     layer_url, fields = sales_info
+    if layer_url == BROWARD_SALES_CATALOG:
+        return await _broward_sale_candidates(subject, now, months, radius_miles, max_comps)
+    # In this county a parcel's 13-digit folio, not proximity, identifies it.
+    enforce_mdc_folio = state.upper() == "FL" and subject.county.strip().lower().removesuffix(
+        " county"
+    ) in {"miami-dade", "miami dade"}
+    subject_folio = subject.folio.replace("-", "").strip() if enforce_mdc_folio else ""
+    if enforce_mdc_folio and ("FOLIO" not in fields or not _valid_mdc_folio(subject_folio)):
+        result.notes = ["Parcel folios are required to identify independent Miami-Dade sales"]
+        return result
     logger.info("Found sales dataset: %s (%d fields)", layer_url, len(fields))
 
     price_field = _find_field(fields, _PRICE_FIELDS)
@@ -464,12 +607,19 @@ async def find_comparables(
         return result
 
     logger.info("Found %d nearby sale features", len(features))
+    if enforce_mdc_folio:
+        features = _independent_mdc_features(features, subject_folio)
 
     land_comps: list[ComparableSale] = []
     unit_comps: list[ComparableSale] = []
-    land_recent_flags: list[bool] = []
+    seen_features: set[str] = set()
 
     for feat in features:
+        # Identical GIS rows can recur across pages; never give a replay extra weight.
+        feature_key = json.dumps(feat, sort_keys=True, separators=(",", ":"))
+        if feature_key in seen_features:
+            continue
+        seen_features.add(feature_key)
         attrs = feat.get("attributes", {})
         price = safe_float(attrs.get(price_field))
         if not _is_arms_length(price):
@@ -480,11 +630,11 @@ async def find_comparables(
             continue
 
         latlng = _feature_latlng(feat.get("geometry", {}))
-        distance = 0.0
-        if latlng:
-            distance = _haversine_miles(subject.lat, subject.lng, latlng[0], latlng[1])
-            if distance > radius_miles:
-                continue
+        if not latlng or not (-90 <= latlng[0] <= 90 and -180 <= latlng[1] <= 180):
+            continue
+        distance = _haversine_miles(subject.lat, subject.lng, latlng[0], latlng[1])
+        if distance > radius_miles:
+            continue
 
         address = str(attrs.get(addr_field, "")) if addr_field else ""
         zoning = str(attrs.get(zone_field, "")) if zone_field else ""
@@ -504,7 +654,7 @@ async def find_comparables(
 
         if is_improved and has_improvement_signal:
             # Exit comp → ADV per unit (full finished-product sale price / units).
-            ppu = price / units if units > 0 else price
+            ppu = price / units if units > 0 else None
             unit_comps.append(
                 ComparableSale(
                     address=address,
@@ -513,7 +663,10 @@ async def find_comparables(
                     lot_size_sqft=lot_sqft,
                     zoning_code=zoning,
                     distance_miles=round(distance, 2),
-                    price_per_unit=round(ppu, 2),
+                    price_per_unit=round(ppu, 2)
+                    if ppu is not None and not enforce_mdc_folio
+                    else None,
+                    parcel_folio=attrs["FOLIO"] if enforce_mdc_folio else None,
                 )
             )
             continue
@@ -535,16 +688,23 @@ async def find_comparables(
                 lot_size_sqft=lot_sqft,
                 zoning_code=zoning,
                 distance_miles=round(distance, 2),
-                price_per_acre=round(ppa, 2),
+                price_per_acre=0 if enforce_mdc_folio else round(ppa, 2),
+                parcel_folio=attrs["FOLIO"] if enforce_mdc_folio else None,
             )
         )
-        land_recent_flags.append(_within_months(sale_date, 6, now))
 
     # Sort by distance, keep the closest N of each set.
     land_comps.sort(key=lambda c: c.distance_miles)
     unit_comps.sort(key=lambda c: c.distance_miles)
     land_comps = land_comps[:max_comps]
     unit_comps = unit_comps[:max_comps]
+    if enforce_mdc_folio:
+        result.comparables = land_comps
+        result.unit_comparables = unit_comps
+        result.notes.append(
+            "Latest-sale candidates grouped by current assessor facts only; no at-sale product, deed qualification or supported valuation"
+        )
+        return result
 
     # --- Land value + price range ---
     ppa_values = [c.price_per_acre for c in land_comps if c.price_per_acre > 0]
@@ -572,7 +732,11 @@ async def find_comparables(
     result.unit_comparables = unit_comps
 
     # --- Confidence + notes ---
-    fraction_recent = sum(land_recent_flags[:max_comps]) / len(land_comps) if land_comps else 0.0
+    fraction_recent = (
+        sum(_within_months(sale.sale_date, 6, now) for sale in land_comps) / len(land_comps)
+        if land_comps
+        else 0.0
+    )
     result.confidence = _score_confidence(len(land_comps), fraction_recent)
 
     if not land_comps and not unit_comps:

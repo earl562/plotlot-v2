@@ -92,11 +92,11 @@ class TestWithinMonths:
         now = datetime(2026, 6, 1, tzinfo=timezone.utc)
         assert not _within_months("2020-01-01", 12, now)
 
-    def test_missing_date_not_excluded(self):
-        assert _within_months("", 12)
-
-    def test_unparseable_date_not_excluded(self):
-        assert _within_months("not-a-date", 12)
+    def test_only_dated_sales_on_or_before_the_valuation_day_qualify(self):
+        now = datetime(2026, 6, 1, 14, tzinfo=timezone.utc)
+        for invalid in ("", "not-a-date", "2026-06-02"):
+            assert not _within_months(invalid, 12, now)
+        assert _within_months("2026-06-01", 12, now)
 
 
 class TestClassifyImproved:
@@ -105,11 +105,11 @@ class TestClassifyImproved:
         assert improved is False
         assert units == 0
 
-    def test_building_area_marks_improved_single_unit(self):
+    def test_building_area_does_not_establish_one_unit(self):
         attrs = {"BLDG": "1800"}
         improved, units = _classify_improved(attrs, None, "BLDG", None, None)
         assert improved is True
-        assert units == 1
+        assert units == 0
 
     def test_explicit_unit_count(self):
         attrs = {"UNITS": "6", "BLDG": "8000"}
@@ -194,6 +194,178 @@ class TestCompAnalysis:
 # ---------------------------------------------------------------------------
 # Discovery keywords (B) + California radius widening (C)
 # ---------------------------------------------------------------------------
+
+
+async def test_replayed_gis_row_does_not_displace_a_distinct_candidate():
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    date = datetime.now(timezone.utc).date().isoformat()
+    first = {
+        "attributes": {"SALE_DATE": date, "PRICE": 100000},
+        "geometry": {"x": -80.1, "y": 26.1},
+    }
+    second = {
+        "attributes": {"SALE_DATE": date, "PRICE": 130000},
+        "geometry": {"x": -80.11, "y": 26.1},
+    }
+    subject = PropertyRecord(county="Broward", lat=26.1, lng=-80.1)
+    with (
+        patch(
+            "plotlot.pipeline.comps_sources.resolve_sales_dataset",
+            new=AsyncMock(return_value=("fixture", ["SALE_DATE", "PRICE"])),
+        ),
+        patch(
+            "plotlot.pipeline.comps._query_nearby_sales",
+            new=AsyncMock(
+                return_value=[
+                    {"attributes": {"SALE_DATE": date, "PRICE": 999999}},
+                    first,
+                    dict(reversed(first.items())),
+                    second,
+                ]
+            ),
+        ),
+    ):
+        result = await find_comparables(subject, max_comps=2)
+    assert [sale.sale_price for sale in result.comparables] == [100000, 130000]
+
+
+async def test_miami_dade_subject_sale_cannot_be_its_own_comp():
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    subject = PropertyRecord(
+        county="Miami-Dade", folio="34-1136-003-3330", lat=25.968, lng=-80.199, lot_size_sqft=7500
+    )
+    today = datetime.now(timezone.utc).date().isoformat()
+    rows = [
+        {
+            "attributes": {
+                "FOLIO": folio,
+                "DATEOFSALE_UTC": today,
+                "PRICE_1": price,
+                "LOT_SIZE": 7500,
+                "UNIT_COUNT": units,
+            },
+            "geometry": {"x": -80.199, "y": 25.968},
+        }
+        for folio, price, units in [
+            ("3411360033330", 900000, 1),
+            ("3411360033330", 790000, 0),
+            (None, 810000, 0),
+            ("3411360033580", 110000, 0),
+        ]
+    ]
+    with patch("plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=rows)):
+        result = await find_comparables(subject)
+    assert [c.sale_price for c in result.comparables] == [110000]
+    from dataclasses import asdict
+    from plotlot.api.schemas import CompAnalysisResponse
+
+    response = CompAnalysisResponse.model_validate(asdict(result)).model_dump()
+    assert response["comparables"][0]["parcel_folio"] == "3411360033580"
+    assert result.unit_comparables == []
+
+
+async def test_miami_current_improvements_do_not_generate_a_finished_home_valuation():
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    subject = PropertyRecord(
+        county="Miami-Dade", folio="3411360033330", lat=25.968, lng=-80.199, lot_size_sqft=7500
+    )
+    rows = [
+        {
+            "attributes": {
+                "FOLIO": folio,
+                "DATEOFSALE_UTC": today,
+                "PRICE_1": 400000,
+                "LOT_SIZE": 7500,
+                "UNIT_COUNT": units,
+            },
+            "geometry": {"x": -80.199, "y": 25.968},
+        }
+        for folio, units in [("3411360033580", 1), ("3411360033581", 0)]
+    ]
+    with patch("plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=rows)):
+        result = await find_comparables(subject)
+    assert len(result.comparables) == len(result.unit_comparables) == 1
+    assert result.adv_per_unit is None and result.estimated_land_value == 0
+    assert result.confidence == 0 and not result.adv_source
+
+
+async def test_miami_dade_duplicate_folios_do_not_inflate_comp_evidence():
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    subject = PropertyRecord(county="Miami-Dade", folio="3411360033330", lat=25.968, lng=-80.199)
+    today = datetime.now(timezone.utc).date().isoformat()
+    rows = [
+        {
+            "geometry": {"x": -80.198, "y": 25.968},
+            "attributes": {
+                "OBJECTID": i,
+                "FOLIO": folio,
+                "PRICE_1": price,
+                "DATEOFSALE_UTC": today,
+                "UNIT_COUNT": units,
+                "LOT_SIZE": 7500,
+            },
+        }
+        for i, (folio, price, units) in enumerate(
+            [
+                ("3411360033580", 125000, 0),
+                ("34-1136-003-3580", 125000, 0),
+                ("3411360033590", 200000, 0),
+                ("3411360033590", 800000, 1),
+            ]
+        )
+    ]
+    for ordering in (rows, rows[::-1]):
+        with patch(
+            "plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=ordering)
+        ):
+            result = await find_comparables(subject)
+        assert [c.sale_price for c in result.comparables] == [125000]
+        assert result.unit_comparables == []
+
+
+async def test_discarded_recent_sales_do_not_raise_selected_comp_confidence():
+    from datetime import timedelta
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    today = datetime.now(timezone.utc).date()
+    rows = [
+        {
+            "attributes": {
+                "SALE_DATE": (today - timedelta(days=age)).isoformat(),
+                "PRICE": 120000 + i,
+            },
+            "geometry": {"x": -80.1 - delta - i * 0.0001, "y": 26.1},
+        }
+        for age, delta in [(1, 0.02), (250, 0.001)]
+        for i in range(5)
+    ]
+    with (
+        patch(
+            "plotlot.pipeline.comps_sources.resolve_sales_dataset",
+            new=AsyncMock(return_value=("fixture", ["SALE_DATE", "PRICE"])),
+        ),
+        patch("plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=rows)),
+    ):
+        result = await find_comparables(PropertyRecord(county="Broward", lat=26.1, lng=-80.1))
+    assert len(result.comparables) == 5
+    assert all(s.sale_date == (today - timedelta(days=250)).isoformat() for s in result.comparables)
+    assert result.confidence == 0.8
 
 
 class TestSanDiegoCompTuning:

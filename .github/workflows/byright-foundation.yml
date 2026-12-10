@@ -1,0 +1,164 @@
+name: ByRight foundation
+
+on:
+  pull_request:
+    branches: [feat/plotlot-production-agentic-harness-mvp]
+    paths:
+      - 'byright/**'
+      - 'plotlot/src/plotlot/protocol/**'
+      - 'plotlot/src/plotlot/api/**'
+      - 'plotlot/src/plotlot/config.py'
+      - 'plotlot/src/plotlot/staging_*.py'
+      - 'plotlot/tests/unit/test_staging_*.py'
+      - 'plotlot/tests/unit/test_health.py'
+      - 'plotlot/src/plotlot/observability/**'
+      - 'plotlot/src/plotlot/harness/**'
+      - 'plotlot/src/plotlot/ingestion/gis_coverage.py'
+      - 'plotlot/src/plotlot/ingestion/mecklenburg_snapshot.py'
+      - 'plotlot/scripts/replay_mecklenburg_gis.py'
+      - 'plotlot/tests/unit/test_gis_coverage.py'
+      - 'plotlot/tests/unit/test_mecklenburg_snapshot.py'
+      - 'plotlot/src/plotlot/mcp/**'
+      - 'plotlot/src/plotlot/pipeline/comps*.py'
+      - 'plotlot/src/plotlot/security/**'
+      - 'plotlot/src/plotlot/storage/**'
+      - 'plotlot/alembic/**'
+      - 'plotlot/alembic.ini'
+      - 'plotlot/tests/conftest.py'
+      - 'plotlot/tests/security/**'
+      - 'plotlot/tests/unit/test_identity_runner.py'
+      - 'plotlot/tests/unit/test_observability.py'
+      - 'plotlot/tests/unit/test_core_decision_tools.py'
+      - 'plotlot/tests/unit/test_tools_api.py'
+      - 'plotlot/tests/unit/test_chat_analyze_property.py'
+      - 'plotlot/tests/unit/test_chat_decision_privacy.py'
+      - 'plotlot/tests/unit/test_screening_stream_disclosure.py'
+      - 'plotlot/tests/unit/test_mcp_api.py'
+      - 'plotlot/tests/unit/test_mcp_server.py'
+      - 'plotlot/tests/unit/test_comps*.py'
+      - 'plotlot/tests/unit/test_ci_eval_gate.py'
+      - 'plotlot/tests/unit/test_eval_flow.py'
+      - 'plotlot/tests/unit/test_identity_frontend_contract.py'
+      - 'plotlot/tests/eval/verify_gate_transport.py'
+      - 'plotlot/tests/eval/scorers.py'
+      - 'plotlot/frontend/**'
+      - 'plotlot/scripts/ci_eval_gate.py'
+      - 'plotlot/src/plotlot/pipeline/eval_flow.py'
+      - 'plotlot/tests/storage/**'
+      - 'plotlot/scripts/contracts/**'
+      - 'plotlot/tests/contracts/**'
+      - 'plotlot/pyproject.toml'
+      - 'plotlot/uv.lock'
+      - 'artifacts/contracts/**'
+      - '.github/workflows/byright-foundation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: byright-foundation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ByRight domain and host fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: byright
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: byright/.node-version
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        run: npm install --global --ignore-scripts pnpm@10.23.0
+      - name: Frozen dependency install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install pinned uv
+        run: pipx install uv==0.11.7
+      - name: Verify host runtime and canonical OpenAPI export
+        working-directory: plotlot
+        run: |
+          uv sync --frozen --python 3.12.13 --extra dev --extra eval
+          uv run --no-sync python -c 'import sys; assert sys.version_info[:3] == (3, 12, 13), sys.version'
+          uv run --no-sync pytest -q tests/contracts/test_engine_protocol.py tests/contracts/test_openapi_snapshot.py tests/contracts/test_protocol_runtime_errors.py
+      - name: Check whole-parcel coverage and abstention (offline geometry cases)
+        working-directory: plotlot
+        run: uv run --no-sync pytest -q tests/unit/test_gis_coverage.py tests/unit/test_mecklenburg_snapshot.py
+      - name: Reject drift in five-county staging identity before serving
+        working-directory: plotlot
+        run: uv run --no-sync pytest -q tests/unit/test_staging_identity.py tests/unit/test_staging_preflight.py tests/unit/test_health.py tests/security/test_identity_managed_migration.py -k 'not managed_owner_can_initialize'
+      - name: Verify domain and host fixture
+        env:
+          BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: pnpm verify
+      - name: Require every registered pricing decision case
+        run: |
+          report_dir=$(mktemp -d)
+          pnpm exec vitest run packages/workflows/tests/deal-decision.test.ts --reporter=json --outputFile="$report_dir/results.json"
+          node scripts/verify-decision-cases.mjs "$report_dir/results.json"
+      - name: Verify offline evaluation rejects missing and invalid metrics
+        working-directory: plotlot
+        env:
+          PLOTLOT_ENVIRONMENT: test
+          MLFLOW_TRACKING_URI: 'sqlite:///:memory:'
+          PLOTLOT_USE_CODEX_OAUTH: 'false'
+          DATABASE_URL: 'postgresql+asyncpg://blocked:blocked@localhost:1/blocked'
+        run: uv run --no-sync pytest -q tests/unit/test_ci_eval_gate.py tests/unit/test_eval_flow.py
+      - name: Verify actual offline metric gate transport
+        working-directory: plotlot
+        env:
+          DATABASE_URL: 'postgresql+asyncpg://blocked:blocked@localhost:1/blocked'
+        # Synthetic transport check; this is not the real-property accuracy cohort.
+        run: uv run --no-sync python tests/eval/verify_gate_transport.py
+      - name: Verify browser and host identity contract parity
+        working-directory: plotlot
+        run: uv run --no-sync pytest -q tests/unit/test_identity_frontend_contract.py
+      - name: Verify authenticated frontend transport
+        working-directory: plotlot/frontend
+        run: |
+          npm ci
+          node --test tests/task8-private-runtime.test.mjs
+          node --test tests/staging-browser-check.test.mjs
+          npx --no-install tsc --noEmit --incremental false
+          npm run test:ui
+      - name: Verify structured trace formatting
+        working-directory: plotlot
+        run: uv run --no-sync pytest -q tests/unit/test_observability.py::TestJSONFormatter
+      - name: Verify analysis tool responses and chat disclosure boundaries
+        working-directory: plotlot
+        run: |
+          uv run --no-sync pytest -q tests/unit/test_tools_api.py
+          uv run --no-sync pytest -q tests/unit/test_core_decision_tools.py tests/unit/test_chat_analyze_property.py tests/unit/test_chat_decision_privacy.py tests/unit/test_screening_stream_disclosure.py tests/unit/test_mcp_api.py
+          uv run --no-sync pytest -q tests/unit/test_mcp_server.py tests/unit/test_comps*.py
+      - name: Verify authenticated workspace admission on migrated PostgreSQL
+        working-directory: plotlot
+        run: |
+          docker pull "$(uv run --no-sync python -c 'import runpy; print(runpy.run_path("tests/security/owned_workspace_postgres.py")["IMAGE"])')"
+          uv run --no-sync pytest -qs tests/security/test_workspace_admission.py tests/security/test_clerk_auth.py tests/storage/test_migrations.py
+          uv run --no-sync pytest -qs tests/security/test_identity*.py tests/unit/test_identity_runner.py
+          uv run --no-sync pytest -qs tests/security/test_parcel_map.py -k 'not signed_real_snapshot'
+      - name: Verify private deal revisions and reviewer revocation
+        working-directory: plotlot
+        run: uv run --no-sync pytest -qs tests/security/test_deal_decision_revisions.py
+      - name: Verify scoped immutable R5 results on disposable PostgreSQL
+        run: |
+          docker pull "$(node --input-type=module -e 'import { image } from "./packages/data/verification/owned-postgres.mjs"; process.stdout.write(image)')"
+          pnpm verify:storage
+          pnpm verify:runner
+      - name: Verify real host to engine execution and restart
+        run: pnpm verify:host-engine
+      - name: Install Chromium for the signed recovery journey
+        working-directory: plotlot/frontend
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Verify existing frontend recovers the stored revision after host restart
+        run: pnpm verify:authorized-journey
+      - name: Verify the existing page distinguishes split, missing and revoked parcel evidence
+        working-directory: plotlot/frontend
+        run: npm run test:e2e:authorized-analyses -- --grep 'parcel map is opt-in'

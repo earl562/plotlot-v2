@@ -10,7 +10,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, cast
+from time import monotonic_ns
+from typing import Any
 
 from plotlot.harness.events import EventKind, HarnessEvent
 from plotlot.harness.policy import HarnessPolicyEngine
@@ -54,11 +55,11 @@ class HarnessRuntime:
     def _emit(
         self,
         *,
-        kind: str,
+        kind: EventKind,
         payload: dict[str, Any],
         buffer: list[HarnessEvent] | None,
     ) -> None:
-        event = HarnessEvent(kind=cast(EventKind, kind), id=str(uuid.uuid4()), payload=payload)
+        event = HarnessEvent(kind=kind, id=str(uuid.uuid4()), payload=payload)
         if buffer is not None:
             buffer.append(event)
         if self._event_sink is not None:
@@ -83,50 +84,56 @@ class HarnessRuntime:
         approval_id: str | None = None,
         events: list[HarnessEvent] | None = None,
     ) -> ToolCallResult:
-        arg_keys = sorted(tool_args.keys())
-        self._emit(
-            kind="tool_call",
-            payload={"tool_name": tool_name, "arg_keys": arg_keys, "run_id": context.run_id},
-            buffer=events,
+        # Only the server's canonical attempt UUID and registered tool names travel
+        # to trace sinks. Caller labels, approval handles and inputs may be private.
+        try:
+            candidate = uuid.UUID(context.tool_run_id or "")
+        except ValueError:
+            candidate = None
+        attempt = (
+            candidate
+            if candidate and candidate.version == 4 and str(candidate) == context.tool_run_id
+            else uuid.uuid4()
         )
-        if not tool_exists(tool_name):
-            result = ToolCallResult(
-                tool_name=tool_name,
-                decision=PolicyDecision(allowed=False, reason="unknown tool"),
-                status="unknown_tool",
-                message=f"Unknown tool: {tool_name}",
-            )
+        known = tool_exists(tool_name)
+        trace = {"attempt_id": str(attempt), "tool_name": tool_name if known else "unknown"}
+        started = monotonic_ns()
+        self._emit(kind="tool_call", payload=dict(trace), buffer=events)
+
+        def finished(result: ToolCallResult) -> ToolCallResult:
             self._emit(
                 kind="tool_result",
                 payload={
-                    "tool_name": tool_name,
+                    **trace,
                     "status": result.status,
-                    "message": result.message,
+                    "duration_ms": (monotonic_ns() - started) // 1_000_000,
                 },
                 buffer=events,
             )
             return result
 
+        if not known:
+            return finished(
+                ToolCallResult(
+                    tool_name="unknown",
+                    decision=PolicyDecision(allowed=False, reason="unknown tool"),
+                    status="unknown_tool",
+                    message="Unknown tool",
+                )
+            )
+
         handler = self._handlers.get(tool_name)
         if handler is None:
-            result = ToolCallResult(
-                tool_name=tool_name,
-                decision=PolicyDecision(
-                    allowed=False, reason="tool is not implemented in this runtime"
-                ),
-                status="unavailable",
-                message=f"No handler registered for {tool_name}",
+            return finished(
+                ToolCallResult(
+                    tool_name=tool_name,
+                    decision=PolicyDecision(
+                        allowed=False, reason="tool is not implemented in this runtime"
+                    ),
+                    status="unavailable",
+                    message=f"No handler registered for {tool_name}",
+                )
             )
-            self._emit(
-                kind="tool_result",
-                payload={
-                    "tool_name": tool_name,
-                    "status": result.status,
-                    "message": result.message,
-                },
-                buffer=events,
-            )
-            return result
 
         decision = self._policy.authorize(
             tool_name=tool_name, context=context, approval_id=approval_id
@@ -140,23 +147,10 @@ class HarnessRuntime:
             )
             self._emit(
                 kind="approval_required",
-                payload={
-                    "tool_name": tool_name,
-                    "approval_id": decision.approval_id,
-                    "reason": decision.reason,
-                },
+                payload=dict(trace),
                 buffer=events,
             )
-            self._emit(
-                kind="tool_result",
-                payload={
-                    "tool_name": tool_name,
-                    "status": result.status,
-                    "message": result.message,
-                },
-                buffer=events,
-            )
-            return result
+            return finished(result)
         if not decision.allowed:
             result = ToolCallResult(
                 tool_name=tool_name,
@@ -164,45 +158,26 @@ class HarnessRuntime:
                 status="blocked",
                 message=decision.reason,
             )
-            self._emit(
-                kind="tool_result",
-                payload={
-                    "tool_name": tool_name,
-                    "status": result.status,
-                    "message": result.message,
-                },
-                buffer=events,
-            )
-            return result
+            return finished(result)
 
         try:
             handler_result = await handler(tool_args, context)
-        except Exception as exc:
-            out = ToolCallResult(
+        except Exception:
+            # A provider may have put a credential or private query in its error.
+            # Dispatch is not retry-safe just because the integration raised.
+            return finished(
+                ToolCallResult(
+                    tool_name=tool_name,
+                    decision=decision,
+                    status="error",
+                    message="Tool execution could not be confirmed.",
+                )
+            )
+        return finished(
+            ToolCallResult(
                 tool_name=tool_name,
                 decision=decision,
-                status="error",
-                message=f"{type(exc).__name__}: {exc}",
+                status="ok",
+                result=handler_result,
             )
-            self._emit(
-                kind="tool_result",
-                payload={
-                    "tool_name": tool_name,
-                    "status": out.status,
-                    "message": out.message,
-                },
-                buffer=events,
-            )
-            return out
-        out = ToolCallResult(
-            tool_name=tool_name,
-            decision=decision,
-            status="ok",
-            result=handler_result,
         )
-        self._emit(
-            kind="tool_result",
-            payload={"tool_name": tool_name, "status": out.status},
-            buffer=events,
-        )
-        return out

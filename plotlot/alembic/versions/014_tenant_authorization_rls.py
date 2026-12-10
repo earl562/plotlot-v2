@@ -50,7 +50,15 @@ def _enable_workspace_rls(table_name: str) -> None:
 
 
 def upgrade() -> None:
-    op.execute("ALTER ROLE plotlot_app NOBYPASSRLS NOSUPERUSER")
+    # 011 already creates a restricted role. Even reasserting NOSUPERUSER
+    # requires a superuser on PostgreSQL, which a managed database owner is not.
+    op.execute("""DO $role$
+        BEGIN
+            IF EXISTS (SELECT FROM pg_catalog.pg_roles
+                       WHERE rolname = 'plotlot_app' AND (rolsuper OR rolbypassrls)) THEN
+                ALTER ROLE plotlot_app NOBYPASSRLS NOSUPERUSER;
+            END IF;
+        END $role$""")
     op.execute(
         """CREATE TABLE IF NOT EXISTS service_principals (
         id varchar(120) PRIMARY KEY,
@@ -154,9 +162,7 @@ def upgrade() -> None:
             USING (tenant_id = current_setting('app.tenant_id', true))
             WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"""
         )
-    op.execute(
-        "GRANT SELECT, INSERT, UPDATE ON plotlot.analysis_revision_heads TO plotlot_app"
-    )
+    op.execute("GRANT SELECT, INSERT, UPDATE ON plotlot.analysis_revision_heads TO plotlot_app")
     op.execute("REVOKE ALL ON plotlot.external_release_requests FROM plotlot_app")
     op.execute("GRANT SELECT ON plotlot.external_release_requests TO plotlot_app")
     op.execute(
@@ -165,8 +171,7 @@ def upgrade() -> None:
         ) ON plotlot.external_release_requests TO plotlot_app"""
     )
     op.execute(
-        "GRANT UPDATE (status, reviewed_by) "
-        "ON plotlot.external_release_requests TO plotlot_app"
+        "GRANT UPDATE (status, reviewed_by) ON plotlot.external_release_requests TO plotlot_app"
     )
 
 
@@ -187,9 +192,7 @@ def downgrade() -> None:
         "ALTER TABLE connector_credentials ADD CONSTRAINT "
         "connector_credentials_session_id_key UNIQUE (session_id)"
     )
-    op.execute(
-        "ALTER TABLE report_cache DROP CONSTRAINT IF EXISTS uq_report_cache_tenant_key"
-    )
+    op.execute("ALTER TABLE report_cache DROP CONSTRAINT IF EXISTS uq_report_cache_tenant_key")
     op.execute(
         "ALTER TABLE report_cache ADD CONSTRAINT uq_report_cache_key "
         "UNIQUE (address_normalized, analysis_type)"

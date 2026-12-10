@@ -1,0 +1,6 @@
+packages:
+  - packages/contracts
+  - packages/domain
+  - packages/data
+  - packages/evidence
+  - packages/workflows

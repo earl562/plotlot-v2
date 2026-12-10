@@ -22,16 +22,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 GOLDEN_DATA_PATH = PROJECT_ROOT / "tests" / "eval" / "golden_data.json"
 
-# Quality thresholds — kept in sync with eval_flow.py DEFAULT_THRESHOLDS
-THRESHOLDS = {
-    "report_completeness/mean": 0.7,
-    "numeric_extraction_accuracy/mean": 0.7,
-    "municipality_match/mean": 0.8,
-    "confidence_acceptable/mean": 0.7,
-}
 
-
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="CI eval quality gate")
     parser.add_argument("--tag", default="ci", help="Tag for this eval run")
     args = parser.parse_args()
@@ -40,6 +32,7 @@ def main():
     import mlflow.genai
 
     from plotlot.config import settings
+    from plotlot.pipeline.eval_flow import check_thresholds
     from tests.eval.scorers import ALL_SCORERS
 
     # Load golden data
@@ -54,30 +47,9 @@ def main():
     result = mlflow.genai.evaluate(data=golden_data, scorers=ALL_SCORERS)
     metrics = result.metrics or {}
 
-    # Check thresholds
-    failed = []
-    print(f"\n{'=' * 50}")
-    print(f"  Quality Gate — {args.tag}")
-    print(f"{'=' * 50}")
-
-    for metric_name, min_value in THRESHOLDS.items():
-        actual = metrics.get(metric_name)
-        if actual is None:
-            print(f"  WARN: {metric_name} not found in results")
-            continue
-        status = "PASS" if actual >= min_value else "FAIL"
-        print(f"  {status}: {metric_name} = {actual:.4f} (min: {min_value:.4f})")
-        if actual < min_value:
-            failed.append(metric_name)
-
-    print(f"{'=' * 50}\n")
-
-    if failed:
-        print(f"FAILED: {len(failed)} threshold(s) not met: {', '.join(failed)}")
-        sys.exit(1)
-    else:
-        print("All quality thresholds passed.")
-        sys.exit(0)
+    passed = check_thresholds(metrics)
+    print(f"Quality Gate — {args.tag}: {'passed' if passed else 'FAILED'}")
+    sys.exit(0 if passed else 1)
 
 
 if __name__ == "__main__":

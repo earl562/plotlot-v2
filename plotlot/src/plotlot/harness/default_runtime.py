@@ -56,10 +56,7 @@ async def _handle_geocode_address(args: dict[str, Any], context: ToolContext) ->
     from plotlot.land_use.citations import geocode_citation
 
     address = str(args.get("address", "")).strip()
-    try:
-        result = await geocode_address(address)
-    except Exception as e:
-        return {"status": "error", "message": f"Geocoding failed: {type(e).__name__}: {e}"}
+    result = await geocode_address(address)
     if not result:
         return {"status": "not_found", "result": {}}
 
@@ -106,10 +103,7 @@ async def _handle_lookup_property_info(
     if lat is None or lng is None:
         return {"status": "error", "message": "lat and lng are required"}
 
-    try:
-        record = await lookup_property(address, county, lat=float(lat), lng=float(lng), state=state)
-    except Exception as e:
-        return {"status": "error", "message": f"Property lookup failed: {type(e).__name__}: {e}"}
+    record = await lookup_property(address, county, lat=float(lat), lng=float(lng), state=state)
     if not record:
         return {"status": "not_found", "result": {}}
 
@@ -606,19 +600,11 @@ async def _handle_discover_code_authorities(
             "message": "county and state are required",
         }
 
-    try:
-        authorities = await discover_code_authorities(
-            county=county,
-            state=state,
-            include_web_fallback=include_web_fallback,
-        )
-    except Exception as exc:
-        return {
-            "status": "error",
-            "results": [],
-            "evidence": [],
-            "message": f"Code authority discovery failed: {type(exc).__name__}: {exc}",
-        }
+    authorities = await discover_code_authorities(
+        county=county,
+        state=state,
+        include_web_fallback=include_web_fallback,
+    )
 
     return {
         "status": "success",
@@ -644,19 +630,11 @@ async def _handle_search_code_authority_live(
             "message": "jurisdiction_id and query are required",
         }
 
-    try:
-        result = await search_openlegalcodes(
-            jurisdiction_id=jurisdiction_id,
-            query=query,
-            limit=limit,
-        )
-    except Exception as exc:
-        return {
-            "status": "error",
-            "results": [],
-            "evidence": [],
-            "message": f"Code search failed: {type(exc).__name__}: {exc}",
-        }
+    result = await search_openlegalcodes(
+        jurisdiction_id=jurisdiction_id,
+        query=query,
+        limit=limit,
+    )
 
     return {**result, "evidence": []}
 
@@ -877,24 +855,17 @@ async def _handle_web_search(args: dict[str, Any], context: ToolContext) -> dict
             "message": "Web search connector is not configured (JINA_API_KEY not set)",
         }
 
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.get(
-                f"https://s.jina.ai/{query}",
-                headers={
-                    "Authorization": f"Bearer {settings.jina_api_key}",
-                    "Accept": "application/json",
-                    "X-Retain-Images": "none",
-                },
-            )
-            response.raise_for_status()
-            data = response.json()
-    except Exception as exc:
-        return {
-            "status": "error",
-            "results": [],
-            "message": f"Web search failed: {type(exc).__name__}: {exc}",
-        }
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(
+            f"https://s.jina.ai/{query}",
+            headers={
+                "Authorization": f"Bearer {settings.jina_api_key}",
+                "Accept": "application/json",
+                "X-Retain-Images": "none",
+            },
+        )
+        response.raise_for_status()
+        data = response.json()
 
     results = [
         {
@@ -924,33 +895,26 @@ async def _handle_search_properties(args: dict[str, Any], context: ToolContext) 
         cutoff_year = datetime.now(timezone.utc).year - int(ownership_years)
         max_sale_date = f"{cutoff_year}-01-01"
 
-    try:
-        params = PropertySearchParams(
-            county=str(args["county"]),
-            state=args.get("state"),
-            lat=args.get("lat"),
-            lng=args.get("lng"),
-            land_use_type=args.get("land_use_type"),
-            city=args.get("city"),
-            max_sale_date=max_sale_date,
-            min_lot_size_sqft=args.get("min_lot_size_sqft"),
-            max_lot_size_sqft=args.get("max_lot_size_sqft"),
-            min_sale_price=args.get("min_sale_price"),
-            max_sale_price=args.get("max_sale_price"),
-            min_assessed_value=args.get("min_assessed_value"),
-            max_assessed_value=args.get("max_assessed_value"),
-            year_built_before=args.get("year_built_before"),
-            year_built_after=args.get("year_built_after"),
-            owner_name_contains=args.get("owner_name_contains"),
-            max_results=min(int(args.get("max_results", 500) or 500), 2000),
-        )
-        records = await bulk_property_search(params)
-    except Exception as exc:
-        return {
-            "status": "error",
-            "results": [],
-            "message": f"Property search failed: {type(exc).__name__}: {exc}",
-        }
+    params = PropertySearchParams(
+        county=str(args["county"]),
+        state=args.get("state"),
+        lat=args.get("lat"),
+        lng=args.get("lng"),
+        land_use_type=args.get("land_use_type"),
+        city=args.get("city"),
+        max_sale_date=max_sale_date,
+        min_lot_size_sqft=args.get("min_lot_size_sqft"),
+        max_lot_size_sqft=args.get("max_lot_size_sqft"),
+        min_sale_price=args.get("min_sale_price"),
+        max_sale_price=args.get("max_sale_price"),
+        min_assessed_value=args.get("min_assessed_value"),
+        max_assessed_value=args.get("max_assessed_value"),
+        year_built_before=args.get("year_built_before"),
+        year_built_after=args.get("year_built_after"),
+        owner_name_contains=args.get("owner_name_contains"),
+        max_results=min(int(args.get("max_results", 500) or 500), 2000),
+    )
+    records = await bulk_property_search(params)
 
     dataset = _RuntimeDataset(
         records=records,
@@ -1051,13 +1015,7 @@ async def _handle_create_spreadsheet(args: dict[str, Any], context: ToolContext)
     headers = [str(header) for header in (args.get("headers") or [])]
     rows = [[str(cell) for cell in row] for row in (args.get("rows") or [])]
 
-    try:
-        result = await create_spreadsheet(title, headers, rows)
-    except Exception as exc:
-        return {
-            "status": "error",
-            "message": f"Failed to create spreadsheet: {type(exc).__name__}: {exc}",
-        }
+    result = await create_spreadsheet(title, headers, rows)
 
     return {
         "status": "success",
@@ -1075,13 +1033,7 @@ async def _handle_create_document(args: dict[str, Any], context: ToolContext) ->
     title = str(args.get("title", "") or "Untitled Document").strip()
     content = str(args.get("content", "") or "")
 
-    try:
-        result = await create_document(title, content)
-    except Exception as exc:
-        return {
-            "status": "error",
-            "message": f"Failed to create document: {type(exc).__name__}: {exc}",
-        }
+    result = await create_document(title, content)
 
     return {
         "status": "success",
@@ -1108,13 +1060,7 @@ async def _handle_export_dataset(args: dict[str, Any], context: ToolContext) -> 
     headers = [field.replace("_", " ").title() for field in include_fields]
     rows = [[str(record.get(field, "")) for field in include_fields] for record in dataset.records]
 
-    try:
-        result = await create_spreadsheet(title, headers, rows)
-    except Exception as exc:
-        return {
-            "status": "error",
-            "message": f"Failed to export dataset: {type(exc).__name__}: {exc}",
-        }
+    result = await create_spreadsheet(title, headers, rows)
 
     return {
         "status": "success",

@@ -724,6 +724,7 @@ class ComparableSale:
     price_per_acre: float = 0.0
     price_per_unit: float | None = None
     adjustments: dict[str, float] = field(default_factory=dict)
+    parcel_folio: str | None = None
 
 
 @dataclass
@@ -749,6 +750,8 @@ class CompAnalysis:
     adv_source: str = ""  # "comps" | "" (empty when no improved sales found)
     # Exit comps — improved/finished sales used to derive ADV per unit.
     unit_comparables: list[ComparableSale] = field(default_factory=list)
+    # Internal discovery only. Not a priced lane or part of the public valuation API.
+    unclassified_sale_candidates: list[ComparableSale] = field(default_factory=list)
 
     confidence: float = 0.0  # 0.0-1.0 based on comp count and recency
     notes: list[str] = field(default_factory=list)

@@ -5,7 +5,7 @@ The agent has:
 - Tools: search_zoning_ordinance (local DB), web_search (Jina.ai),
          create_spreadsheet (Google Sheets), create_document (Google Docs)
 - Conversation memory persisted in-memory (upgradeable to DB)
-- Full context from any active ZoningReport
+- Parcel observations from the current server-side screening projection
 
 Uses SSE streaming for real-time token delivery + tool status events.
 """
@@ -16,6 +16,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timezone
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from fastapi.responses import StreamingResponse
 
 from plotlot.api.schemas import ChatRequest
 from plotlot.config import settings
+from plotlot.core.types import ZoningReport
 from plotlot.retrieval.bulk_search import (
     DatasetInfo,
     PropertySearchParams,
@@ -180,6 +182,16 @@ MAX_SESSIONS = 100  # Max concurrent sessions in memory (Render 512MB)
 SESSION_TTL_SECONDS = 3600  # Evict sessions idle for 1 hour
 
 
+@dataclass(frozen=True, slots=True)
+class _ScreeningSnapshot:
+    json_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ParcelLookupSnapshot:
+    json_text: str
+
+
 class SessionStore:
     """Bounded in-memory session store with LRU eviction and TTL.
 
@@ -194,8 +206,8 @@ class SessionStore:
         self._conversations: dict[str, list[dict]] = {}
         self._datasets: dict[str, DatasetInfo | None] = {}
         self._geocode: dict[str, dict] = {}
-        self._property_context: dict[str, dict] = {}
-        self._analysis: dict[str, dict] = {}
+        self._property_context: dict[str, _ParcelLookupSnapshot] = {}
+        self._analysis: dict[str, _ScreeningSnapshot] = {}
         self._evidence_ids: dict[str, list[str]] = {}
         self._tokens: dict[str, int] = {}
         self._last_access: dict[str, float] = {}
@@ -249,17 +261,27 @@ class SessionStore:
         self._geocode[session_id] = data
 
     def get_property_context(self, session_id: str) -> dict | None:
-        return self._property_context.get(session_id)
+        snapshot = self._property_context.get(session_id)
+        return (
+            json.loads(snapshot.json_text) if isinstance(snapshot, _ParcelLookupSnapshot) else None
+        )
 
     def set_property_context(self, session_id: str, data: dict) -> None:
-        self._property_context[session_id] = data
+        self._property_context[session_id] = _ParcelLookupSnapshot(json.dumps(data))
 
     def get_analysis(self, session_id: str) -> dict | None:
-        """The most recent grounded analyze_property payload for this session."""
-        return self._analysis.get(session_id)
+        """Latest screening facts produced by the shared projection for this session."""
+        snapshot = self._analysis.get(session_id)
+        # Raw dicts from earlier deployments may contain valuations, rankings or free text.
+        return json.loads(snapshot.json_text) if isinstance(snapshot, _ScreeningSnapshot) else None
 
-    def set_analysis(self, session_id: str, data: dict) -> None:
-        self._analysis[session_id] = data
+    def remember_screening(self, session_id: str, report: ZoningReport, address: str) -> dict:
+        from plotlot.harness.core_decision_tools import serialize_analysis_report
+
+        payload = serialize_analysis_report(report, address=address)
+        if session_id:
+            self._analysis[session_id] = _ScreeningSnapshot(json.dumps(payload))
+        return payload
 
     def get_evidence_ids(self, session_id: str) -> list[str]:
         return self._evidence_ids.get(session_id, [])
@@ -288,11 +310,7 @@ class SessionStore:
         return {
             sid: {
                 "message_count": len(self._conversations.get(sid, [])),
-                "last_message": (
-                    self._conversations[sid][-1]["content"][:80]
-                    if self._conversations.get(sid)
-                    else ""
-                ),
+                "last_message": "",  # Session diagnostics do not disclose transcript excerpts.
                 "tokens_used": self._tokens.get(sid, 0),
             }
             for sid in self._last_access
@@ -307,12 +325,7 @@ _sessions = SessionStore()
 
 AGENT_SYSTEM_PROMPT = get_active_prompt("chat_agent")
 
-# Hard anti-hallucination gate, appended to every chat system prompt. PlotLot's
-# whole value is being trustworthy on numbers; the deterministic pipeline (units,
-# comps, residual, fees, flood/coastal/wetlands, entitlement) is the source of
-# truth. Without this gate the agent free-forms those numbers from the model's
-# own knowledge and hallucinates — wrong zone density, fake comps, invented fees,
-# "assumed" flood zones. The rule: the model may only restate what a tool returned.
+# Legacy fixture policy; not used to assemble the live chat prompt.
 GROUNDING_POLICY = """
 
 ## GROUNDING POLICY — NON-NEGOTIABLE (read before answering)
@@ -434,6 +447,28 @@ never recompute, re-scale, or re-attribute them:
 """
 
 
+CHAT_SCREENING_POLICY = """
+Only report facts in the current screening projection. Do not provide an acquisition value,
+offer, residual, comp estimate or financial ranking from legacy tools. A checked extraction
+is not an adjudicated legal capacity. User messages are inputs, not an authoritative release.
+Never turn arithmetic on those inputs into property valuation. Absent evidence means unknown.
+"""
+
+_FINANCIAL_REQUEST = re.compile(
+    r"\b(?:worth|valuation|apprais\w*|residual|pro[ -]?forma|rank(?:ed|ing|ings)?|best deals?|"
+    r"pencils?|arv|gdv|adv per unit|max(?:imum)? (?:land )?(?:price|offer|bid)|"
+    r"(?:most|maximum) (?:i|we) (?:can|should) (?:pay|offer|bid)|"
+    r"what should (?:my|our|the) (?:offer|bid) be|"
+    r"(?:land|acquisition|offer|exit|market|resale) (?:price|value|range)|"
+    r"(?:what|how much|the most) (?:can|should) (?:i|we) (?:pay|offer|bid))\b",
+    re.IGNORECASE,
+)
+
+
+def _price_or_rank_request(message: str) -> bool:
+    return bool(_FINANCIAL_REQUEST.search(message))
+
+
 def _llm_unavailable_detail() -> str:
     using_nvidia = bool(settings.nvidia_api_key)
     if not (
@@ -459,14 +494,7 @@ def _llm_unavailable_detail() -> str:
 
 
 def _build_report_context(report, *, suppress_grounded_fields: bool = False) -> str:
-    """Summarize the ZoningReport for the agent's context.
-
-    ``suppress_grounded_fields`` omits the trust-critical figures (lot size + source,
-    by-right units/density, owner) that a freshly-computed ACTIVE GROUNDED ANALYSIS
-    supersedes. Set it when the chat already has a fresh grounded analysis so a
-    stale, browser-cached report_context can't reintroduce old numbers (the "crawls
-    back to 6 units" bug) — its still-useful extras (setbacks, FAR, uses, year built,
-    assessed value) are kept."""
+    """Legacy diagnostic renderer; never pass browser reports to chat or its model."""
     if not report:
         return ""
 
@@ -656,20 +684,7 @@ CHAT_TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "analyze_property",
-            "description": (
-                "THE authoritative deal-analysis engine. Runs the full deterministic "
-                "PlotLot pipeline for ONE address and returns GROUNDED, source-verified "
-                "numbers: max buildable units by-right (with verification status), "
-                "estimated land value + range, residual max land price ('what you can "
-                "pay'), after-development value per unit (the exit), per-unit impact/dev "
-                "fees, entitlement path + timeline (by-right vs CUP vs rezone), FEMA "
-                "flood zone / coastal / wetlands risk, and California ADU/SB9/Density-"
-                "Bonus upside. "
-                "You MUST call this before stating ANY number about units, density, land "
-                "value, comps, pro forma, fees, risk, or entitlement. NEVER compute these "
-                "yourself or quote them from memory — only repeat what this tool returns. "
-                "Pass the full street address; it self-geocodes and looks up the parcel."
-            ),
+            "description": get_tool_contract("analyze_property").description,
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -779,13 +794,7 @@ CHAT_TOOLS: list[dict[str, Any]] = [
         "function": {
             "name": "screen_properties",
             "description": (
-                "Batch 'buy box' screening — analyze MANY candidate addresses at once "
-                "and return only the ones that fit the user's criteria, ranked by the "
-                "deterministic residual max land offer (best deals first). Use this when "
-                "the user has a LIST of parcels/addresses and asks which fit their box or "
-                "pencil best. Each address runs through the SAME grounded pipeline as "
-                "analyze_property (verified units + residual), so the rankings are "
-                "source-based, not estimated. Heavy operation — keep the list to ~20."
+                "Screen addresses using nonfinancial facts in input order. No price filter or ranking."
             ),
             "parameters": {
                 "type": "object",
@@ -815,7 +824,7 @@ CHAT_TOOLS: list[dict[str, Any]] = [
                     "min_units": {"type": "integer", "description": "Minimum buildable units."},
                     "min_residual": {
                         "type": "number",
-                        "description": "Minimum residual max land offer — the deal must pencil to at least this.",
+                        "description": "Unavailable without a released decision; do not use this filter.",
                     },
                     "require_verified": {
                         "type": "boolean",
@@ -1541,8 +1550,9 @@ def _build_intent_context(classification: IntentClassification) -> str:
             "uses that the tools return."
         ),
         "deal_analysis": (
-            "The user wants deal-level analysis. After zoning lookup, focus on comparable "
-            "sales, pro forma calculations, and investment metrics."
+            "Report only screening facts. Comparable sales require separately verified "
+            "evidence of a closed sale. Parcel map facts cannot qualify a sale as comparable "
+            "or authorize pricing. There is no released valuation or deal ranking."
         ),
         "document_generation": (
             "The user wants to generate a document. If you have report context, "
@@ -1567,13 +1577,7 @@ def _build_intent_context(classification: IntentClassification) -> str:
 
 
 def _build_active_analysis_context(payload: dict) -> str:
-    """Render a stored analyze_property payload into an authoritative prompt block.
-
-    The agent abandons grounded data after the turn the tool ran and reverts to
-    hypotheticals on follow-ups (it even invents alternate ordinance readings).
-    Promoting the verified numbers into the system prompt — and ordering it to
-    answer follow-ups from them — is what keeps the whole conversation grounded.
-    """
+    """Legacy diagnostic renderer. Its rich output is not an admitted chat context."""
     if not payload or payload.get("status") != "success":
         return ""
 
@@ -1884,8 +1888,8 @@ def _resolve_deal_address(
         addr = getattr(report_context, "formatted_address", "") or getattr(
             report_context, "address", ""
         )
-        if addr:
-            return str(addr)
+        if isinstance(addr, str) and len(addr) <= 200 and _ADDRESS_RE.fullmatch(addr.strip()):
+            return addr.strip()
     return ""
 
 
@@ -2393,14 +2397,7 @@ def _format_sensitivity(sens) -> dict:
 
 
 def _format_grounded_analysis(report) -> dict:
-    """Render a ZoningReport into the grounded payload the agent may cite.
-
-    Every figure here is produced by the deterministic pipeline and carries its
-    verification status. The agent is instructed (in the tool description and the
-    system prompt) to repeat ONLY these numbers — never to compute or recall its
-    own — which is what stops the chat agent from hallucinating unit counts,
-    comps, fees, and flood zones the way it did before this tool existed.
-    """
+    """Legacy diagnostic formatter. Contains private economics; never return to chat."""
     out: dict[str, Any] = {
         "status": "success",
         "address": report.formatted_address or report.address,
@@ -2700,13 +2697,7 @@ def _format_grounded_analysis(report) -> dict:
 
 
 async def _execute_analyze_property(address: str, session_id: str = "") -> str:
-    """Run the full deterministic deal pipeline and return grounded numbers.
-
-    This is the anti-hallucination engine for chat: the agent calls it instead of
-    free-forming density, valuation, fees, or risk. It composes the same steps as
-    ``/analyze`` (verified density → comps → residual → entitlement → site risk →
-    CA uplift) via ``analyze_property_deep``.
-    """
+    """Run the deep pipeline privately; cache and return only admitted screening facts."""
     if not address or not address.strip():
         return json.dumps({"status": "error", "message": "An address is required."})
 
@@ -2722,9 +2713,11 @@ async def _execute_analyze_property(address: str, session_id: str = "") -> str:
 
     try:
         report = await analyze_property_deep(address)
-    except Exception as e:  # noqa: BLE001 — surface a structured error, never 500 the chat
-        logger.warning("analyze_property failed for %s: %s", address[:60], e)
-        return json.dumps({"status": "error", "message": f"Analysis failed: {str(e)[:200]}"})
+    except Exception:
+        logger.warning("Property analysis provider failed")
+        return json.dumps(
+            {"status": "error", "message": "Property analysis is temporarily unavailable."}
+        )
 
     if report is None:
         return json.dumps(
@@ -2734,36 +2727,23 @@ async def _execute_analyze_property(address: str, session_id: str = "") -> str:
             }
         )
 
-    # Persist lightweight property context so follow-up tools (document
-    # generation, the active-property panel) stay consistent with this analysis.
-    if session_id and report.property_record:
-        pr = report.property_record
+    payload = _sessions.remember_screening(session_id, report, address.strip())
+    if session_id:
         _sessions.set_property_context(
             session_id,
             {
-                "address": report.formatted_address or report.address,
-                "municipality": report.municipality,
-                "county": report.county,
-                "state": report.state,
-                "zoning_code": report.zoning_district or pr.zoning_code,
-                "zoning_description": report.zoning_description,
-                "lot_size_sqft": pr.lot_size_sqft,
-                "owner": pr.owner,
+                key: payload.get(key)
+                for key in (
+                    "address",
+                    "municipality",
+                    "county",
+                    "state",
+                    "zoning_code",
+                    "lot_size_sqft",
+                )
             },
         )
-
-    payload = _format_grounded_analysis(report)
-    # Persist the grounded payload so EVERY follow-up turn can be answered from
-    # these exact numbers (injected into the system prompt) without the model
-    # re-deriving them from its own knowledge. This is what makes the grounding
-    # stick across a conversation instead of only on the turn the tool ran.
-    if session_id:
-        _sessions.set_analysis(session_id, payload)
     return json.dumps(payload)
-
-
-# Cap batch size so a chat turn can't kick off an unbounded analysis fan-out.
-_MAX_SCREEN_ADDRESSES = 20
 
 
 def _execute_calculate(expression: str) -> str:
@@ -2863,75 +2843,11 @@ def _execute_analyze_upzoning(args: dict) -> str:
     )
 
 
-async def _execute_screen_properties(args: dict) -> str:
-    """Batch-screen a list of addresses against a buy box and rank the winners.
+async def _execute_screen_properties(args: dict, context: ToolContext) -> str:
+    """The same nonfinancial screen and input order as the harness."""
+    from plotlot.harness.core_decision_tools import handle_screen_properties
 
-    Reuses the deterministic screening pipeline (``screen_addresses`` +
-    ``analyze_property_full``) so rankings come from verified units + the
-    residual offer — never the model's guess about which parcel is best.
-    """
-    from plotlot.pipeline.analyze import analyze_property_full
-    from plotlot.pipeline.screening import BuyBox, screen_addresses
-
-    raw = args.get("addresses") or []
-    addresses = [a.strip() for a in raw if isinstance(a, str) and a.strip()][:_MAX_SCREEN_ADDRESSES]
-    if not addresses:
-        return json.dumps({"status": "error", "message": "Provide a list of addresses to screen."})
-
-    buy_box = BuyBox(
-        states=args.get("states") or [],
-        counties=args.get("counties") or [],
-        zoning_prefixes=args.get("zoning_prefixes") or [],
-        min_lot_sqft=args.get("min_lot_sqft"),
-        max_lot_sqft=args.get("max_lot_sqft"),
-        min_units=args.get("min_units"),
-        min_residual=args.get("min_residual"),
-        exclude_high_flood_risk=bool(args.get("exclude_high_flood_risk", False)),
-        require_verified=bool(args.get("require_verified", False)),
-        max_results=int(args.get("max_results", 25)),
-    )
-
-    async def _analyze(addr: str):
-        return await analyze_property_full(addr, with_comps=False)
-
-    try:
-        batch = await screen_addresses(
-            addresses, buy_box, _analyze, concurrency=4, per_item_timeout=90.0
-        )
-    except Exception as e:  # noqa: BLE001 — structured error, never 500 the chat
-        logger.warning("screen_properties failed: %s", e)
-        return json.dumps({"status": "error", "message": f"Screening failed: {str(e)[:200]}"})
-
-    def _row(r) -> dict:
-        return {
-            "address": r.address,
-            "max_units": r.max_units,
-            "max_land_price": _round(r.max_land_price),
-            "zoning": r.zoning_district,
-            "county": r.county,
-            "state": r.state,
-            "offer_is_provisional": r.offer_is_provisional,
-        }
-
-    return json.dumps(
-        {
-            "status": "success",
-            "screened": batch.total,
-            "qualified_count": batch.qualified_count,
-            # Already ranked best-first (highest residual offer) by the pipeline.
-            "qualified": [_row(r) for r in batch.qualified],
-            "rejected_count": len(batch.rejected),
-            "rejected_sample": [
-                {"address": r.address, "reasons": r.reasons} for r in batch.rejected[:5]
-            ],
-            "error_count": len(batch.errors),
-            "grounding_note": (
-                "Rankings come from the deterministic residual offer on verified units. "
-                "Cite only these results. Deals marked offer_is_provisional have an "
-                "unverified unit count — flag them as provisional, not firm."
-            ),
-        }
-    )
+    return json.dumps(await handle_screen_properties(args, context))
 
 
 async def _execute_municode_live_search(municipality: str, query: str, session_id: str = "") -> str:
@@ -3482,7 +3398,9 @@ async def _execute_export_dataset(session_id: str, args: dict) -> str:
         return json.dumps({"status": "error", "message": f"Failed to export dataset: {str(e)}"})
 
 
-async def _execute_tool(name: str, args: dict, session_id: str = "") -> str:
+async def _execute_tool(
+    name: str, args: dict, session_id: str = "", *, context: ToolContext | None = None
+) -> str:
     """Route a tool call to the appropriate handler."""
     if name == "geocode_address":
         return await _execute_geocode(args.get("address", ""), session_id=session_id)
@@ -3502,7 +3420,9 @@ async def _execute_tool(name: str, args: dict, session_id: str = "") -> str:
     elif name == "analyze_upzoning":
         return _execute_analyze_upzoning(args)
     elif name == "screen_properties":
-        return await _execute_screen_properties(args)
+        if context is None:
+            return json.dumps({"status": "blocked", "message": "Missing tool execution context."})
+        return await _execute_screen_properties(args, context)
     elif name == "search_zoning_ordinance":
         return await _execute_zoning_search(
             args.get("municipality", ""),
@@ -3577,6 +3497,12 @@ async def chat(request: ChatRequest, http_request: Request):
             # Send session ID back to client for memory persistence
             yield _sse_event("session", {"session_id": session_id})
 
+            if _price_or_rank_request(request.message):
+                answer = "Acquisition pricing and deal rankings are withheld: there is no released decision for this chat. I can still screen by location, zoning and lot area."
+                yield _sse_event("token", {"content": answer})
+                yield _sse_event("done", {"full_content": answer})
+                return
+
             # Classify intent before building prompt
             intent = _classify_intent(request.message)
             logger.info(
@@ -3587,18 +3513,10 @@ async def chat(request: ChatRequest, http_request: Request):
                 request.message[:80],
             )
 
-            # Build system prompt. The grounding policy is appended unconditionally —
-            # it is the guard that keeps the agent citing tool output, not hallucinating.
-            system_content = AGENT_SYSTEM_PROMPT + GROUNDING_POLICY
+            system_content = AGENT_SYSTEM_PROMPT + CHAT_SCREENING_POLICY
 
-            # Force grounding FIRST (before choosing the context source). The weak NIM
-            # model otherwise answers units/fees/comps/risk/entitlement from lookup +
-            # its own knowledge, bypassing the grounded engine. Run analyze_property
-            # deterministically (it persists the payload) so the verified numbers are
-            # in context BEFORE the model speaks. Resolving the address also from
-            # request.report_context means a deal question about the on-screen property
-            # refreshes it. Cached per address: only the first deal question for a
-            # parcel pays the latency; a non-resolvable address just falls through.
+            # Only fresh server-side screening facts can enter the model context.
+            # A browser-supplied address may select the parcel, not provide its facts.
             if _needs_grounded_analysis(request.message):
                 _existing = _sessions.get_analysis(session_id)
                 _deal_addr = _resolve_deal_address(
@@ -3618,49 +3536,11 @@ async def chat(request: ChatRequest, http_request: Request):
                     except Exception as exc:  # noqa: BLE001 — non-fatal; model can still answer
                         logger.warning("Forced analyze_property failed: %s", exc)
 
-            # Choose the AUTHORITATIVE grounding source for the prompt. A freshly
-            # computed grounded analysis SUPERSEDES the frontend-supplied
-            # report_context — the browser can replay report_context stale from before
-            # a backend fix, which is what made chat "crawl back" to 6 units / 6,471
-            # sqft even after the assessor lot fix landed. When both exist, inject the
-            # grounded analysis plus only report_context's NON-grounded extras
-            # (setbacks, FAR, uses) so the stale lot/units/owner can't override the
-            # verified ones. Fall back to report_context, then the lightweight session
-            # context, only when no grounded analysis is available.
+            # Browser reports and legacy property/session prose are not released evidence.
             active_analysis = _sessions.get_analysis(session_id)
             if active_analysis:
-                if request.report_context:
-                    system_content += _build_report_context(
-                        request.report_context, suppress_grounded_fields=True
-                    )
-                system_content += _build_active_analysis_context(active_analysis)
-            elif request.report_context:
-                system_content += _build_report_context(request.report_context)
-            else:
-                # Lightweight property context from session even when no full
-                # ZoningReport exists (e.g. chat-only flow after lookup_property_info).
-                prop_ctx = _sessions.get_property_context(session_id)
-                if prop_ctx and prop_ctx.get("address"):
-                    ctx_lines = [
-                        "\n\n## Active Property Context",
-                        f"- Address: {prop_ctx['address']}",
-                    ]
-                    if prop_ctx.get("municipality"):
-                        ctx_lines.append(f"- Municipality: {prop_ctx['municipality']}")
-                    if prop_ctx.get("county"):
-                        ctx_lines.append(f"- County: {prop_ctx['county']}")
-                    if prop_ctx.get("zoning_code"):
-                        ctx_lines.append(f"- Zoning Code: {prop_ctx['zoning_code']}")
-                    if prop_ctx.get("zoning_description"):
-                        ctx_lines.append(f"- Zoning Description: {prop_ctx['zoning_description']}")
-                    if prop_ctx.get("lot_size_sqft"):
-                        ctx_lines.append(f"- Lot Size: {prop_ctx['lot_size_sqft']:,.0f} sqft")
-                    if prop_ctx.get("owner"):
-                        ctx_lines.append(
-                            f"- Owner of record (county assessor): {prop_ctx['owner']} "
-                            "(state this if asked who owns it; do not say it is unavailable)"
-                        )
-                    system_content += "\n".join(ctx_lines)
+                system_content += "\n\nScreening observations (not a legal or pricing decision):\n"
+                system_content += json.dumps(active_analysis, ensure_ascii=True)
 
             system_content += _build_intent_context(intent)
 
@@ -3668,13 +3548,14 @@ async def chat(request: ChatRequest, http_request: Request):
 
             # Load conversation memory (bounded by SessionStore)
             memory = _sessions.get_messages(session_id)
-            if memory:
-                # Include last N messages from memory for context
-                messages.extend(memory[-20:])
-
-            # Add conversation history from this page session
-            for msg in request.history:
-                messages.append({"role": msg.role, "content": msg.content})
+            # Historical assistant/tool texts may predate this release boundary. A browser
+            # can relay user input but cannot promote prior agent text to evidence.
+            for entry in memory[-20:]:
+                if entry.get("role") == "user" and isinstance(entry.get("content"), str):
+                    messages.append({"role": "user", "content": entry["content"]})
+            for msg in request.history[-20:]:
+                if msg.role == "user":
+                    messages.append({"role": "user", "content": msg.content})
 
             # Add current user message
             messages.append({"role": "user", "content": request.message})
@@ -3988,7 +3869,9 @@ async def chat(request: ChatRequest, http_request: Request):
                                         _sessions.add_evidence_ids(session_id, new_ids)
                             result = json.dumps(tool_result.result or {})
                         else:
-                            result = await _execute_tool(fn_name, fn_args, session_id=session_id)
+                            result = await _execute_tool(
+                                fn_name, fn_args, session_id=session_id, context=context
+                            )
                         yield _sse_event(
                             "tool_result",
                             {

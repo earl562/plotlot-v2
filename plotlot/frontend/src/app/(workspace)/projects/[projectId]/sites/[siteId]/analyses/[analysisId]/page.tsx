@@ -1,15 +1,20 @@
+import { HostAnalysis } from "@/components/analyses/HostAnalysis";
+import { AnalysisFrame } from "@/components/analyses/HostScope";
 export default async function AnalysisPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string; siteId: string; analysisId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { projectId, siteId, analysisId } = await params;
+  const path = await params;
+  const q = await searchParams;
+  const workspaceId =
+    Object.keys(q).length === 1 && typeof q.workspace_id === "string" ? q.workspace_id : "";
+  const scope = { ...path, workspaceId };
   return (
-    <main style={{ padding: 24 }}>
-      <h1 style={{ fontSize: 20, fontWeight: 600 }}>Analysis</h1>
-      <p style={{ marginTop: 8, color: "#666" }}>projectId: {projectId}</p>
-      <p style={{ marginTop: 4, color: "#666" }}>siteId: {siteId}</p>
-      <p style={{ marginTop: 4, color: "#666" }}>analysisId: {analysisId}</p>
-    </main>
+    <AnalysisFrame title="Analysis">
+      <HostAnalysis key={JSON.stringify(scope)} scope={scope} />
+    </AnalysisFrame>
   );
 }

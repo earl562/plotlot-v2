@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from plotlot.api.main import app
@@ -98,6 +99,44 @@ def _accepted() -> OpportunityAcceptedV1:
         reused=False,
         event_cursor="evtcur_alpha",
     )
+
+
+@pytest.mark.parametrize(
+    ("county", "municipality", "expected_status", "expected_code"),
+    [
+        ("miami-dade", "Miami", 503, "ENGINE_UNAVAILABLE"),
+        ("broward", "Fort Lauderdale", 503, "ENGINE_UNAVAILABLE"),
+        ("palm-beach", "West Palm Beach", 503, "ENGINE_UNAVAILABLE"),
+        ("mecklenburg", "Charlotte", 503, "ENGINE_UNAVAILABLE"),
+        ("gaston", "Gastonia", 503, "ENGINE_UNAVAILABLE"),
+        ("san-diego", "San Diego", 422, "REQUEST_INVALID"),
+        ("wake", "Raleigh", 422, "REQUEST_INVALID"),
+    ],
+)
+def test_new_command_county_boundary_without_execution(
+    county: str, municipality: str, expected_status: int, expected_code: str
+) -> None:
+    base = _command(municipality=municipality)
+    subject = base.opportunity.model_copy(update={"county": county, "address": "REDACTED SUBJECT"})
+    command = base.model_copy(update={"opportunity": subject})
+    payload = command.model_dump(mode="json")
+    payload["host"]["request_sha256"] = command_sha256(command)
+
+    response = TestClient(app).post(
+        "/api/v1/engine/opportunities",
+        json=payload,
+        headers={"x-request-id": base.host.request_id},
+    )
+
+    assert response.status_code == expected_status
+    error = ProtocolErrorV1.model_validate(response.json())
+    assert (error.code, error.http_status, error.request_id) == (
+        expected_code,
+        expected_status,
+        base.host.request_id,
+    )
+    assert error.retryable is (expected_status == 503)
+    assert error.engine_run_id is None
 
 
 def test_same_body_duplicate_reuses_original_engine_identifiers() -> None:
