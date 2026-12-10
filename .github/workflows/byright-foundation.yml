@@ -10,6 +10,7 @@ on:
       - 'plotlot/src/plotlot/config.py'
       - 'plotlot/src/plotlot/staging_*.py'
       - 'plotlot/tests/unit/test_staging_*.py'
+      - 'plotlot/tests/unit/test_health.py'
       - 'plotlot/src/plotlot/observability/**'
       - 'plotlot/src/plotlot/harness/**'
       - 'plotlot/src/plotlot/ingestion/gis_coverage.py'
@@ -92,7 +93,7 @@ jobs:
         run: uv run --no-sync pytest -q tests/unit/test_gis_coverage.py tests/unit/test_mecklenburg_snapshot.py
       - name: Reject drift in five-county staging identity before serving
         working-directory: plotlot
-        run: uv run --no-sync pytest -q tests/unit/test_staging_identity.py tests/unit/test_staging_preflight.py tests/security/test_identity_managed_migration.py -k 'not managed_owner_can_initialize'
+        run: uv run --no-sync pytest -q tests/unit/test_staging_identity.py tests/unit/test_staging_preflight.py tests/unit/test_health.py tests/security/test_identity_managed_migration.py -k 'not managed_owner_can_initialize'
       - name: Verify domain and host fixture
         env:
           BYRIGHT_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
