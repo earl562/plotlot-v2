@@ -21,6 +21,68 @@ Build the software factory around this outcome. Inspect the existing checkout an
 - Missing, stale, conflicting, insufficient or unauthorized evidence withholds dependent conclusions, not unrelated supported findings. A missing price is not zero. Discretionary variance/rezoning/subdivision hypotheses remain unpriced investigation.
 - Exact-revision analyst comp/retrieval approval and distinct-principal release remain mandatory. Material changes invalidate affected approvals. No autonomous offers, outreach, approvals or capital commitments.
 
+## Pilot sequence — approved December 10, 2026
+
+**Miami-Dade first → Broward second → West Palm Beach third.** The first priced workflow is a small residential infill acquisition, not a county-wide rollout. Mecklenburg and Gaston remain in first-release scope after the three South Florida pilots; this changes execution order, not the five-county release gate. Preserve the already-working Mecklenburg GIS controls as regression evidence, not as the first pricing pilot. West Palm Beach means the governing municipality, not every Palm Beach County parcel with a West Palm Beach postal address.
+
+| Order | First work to prove | Before advancing |
+| --- | --- | --- |
+| **1. Miami-Dade** | Choose one independently reviewed, rights-cleared real parcel and identify its actual city or unincorporated planning authority. Start by screening the existing Miami Gardens mismatch candidate for provenance and relevance; it is not approved evidence or a selected acquisition. Use the actual municipality's effective rules. | Existing PlotLot page yields a reproducible, reviewed memo and a defensible price range for a valid case. Wrong jurisdiction, insufficient/wrong-product comps, and missing material costs each block the dependent recommendation. Fix or document a real external prerequisite instead of promoting a different lane by default. |
+| **2. Broward** | Select one municipality and parcel; reuse the shared contracts, not Miami-Dade code rules. Independently validate the planning boundary, ordinance, market comparables and local cost assumptions. | Reproduce the positive and critical negative cases with Broward evidence. Add at least one check that catches a Miami-Dade rule or comp leaking across the boundary. |
+| **3. West Palm Beach** | Reuse the Palm Beach identity/sales adapter only after verifying its rights and fitness. Prove the subject is under the City of West Palm Beach's planning authority and independently verify recorded sales and product at sale. | Same memo and replay gates, using city-specific zoning and rights-cleared evidence. Never substitute Palm Beach County's unincorporated assumptions. |
+
+Bounded source research for later lanes may happen without promoting them or diverting the first milestone. Do not buy data, activate paid services, reuse licensed evidence outside its rights, or publish private parcel/lead records. If no eligible Miami-Dade parcel or comp evidence is available, record precisely what is missing and continue safe infrastructure and replay work; explicitly confirm any proposal to reorder the pilots.
+
+### What the investor gets
+
+The memo opens with **Pursue / Investigate / Pass**, the main reason, what could reverse that disposition, and the lowest-cost useful next diligence step. Mark recommendation status explicitly: a blocked conclusion is **Investigate**, not a finding that the deal fails. Distinguish ordinance-based capacity, physical fit and financial feasibility. Show market value separately from residual acquisition budget and recommended offer; display a low/base/high range only after its exact evidence and assumptions have been approved for release. If pricing is blocked, say which evidence blocks it and still show valid independent facts.
+
+The agent owns a review queue, not approvals: show missing evidence, propose candidates with exclusion reasons, and explain what changed when a source or assumption is refreshed. Re-run only the affected stages and invalidate approvals tied to the superseded revision or an input it depends on. Use snapshot-backed replay with model/network off; new retrieval creates a new revision. Never send outreach or submit an offer automatically.
+
+### Pilot contract (proposed configuration)
+
+```yaml
+pilot_order:
+  - {county: Miami-Dade, municipality: independently_verified, workflow: small_residential_infill}
+  - {county: Broward, municipality: independently_verified, workflow: small_residential_infill}
+  - {county: Palm Beach, municipality: West Palm Beach, workflow: small_residential_infill}
+retained_release_scope: [Mecklenburg, Gaston]
+promotion_unit: municipality_parcel_type_strategy
+require_for_price:
+  - verified_governing_authority
+  - applicable_ordinance_and_feasible_program
+  - approved_independent_comp_sets
+  - versioned_costs_and_financing
+  - independent_arithmetic_oracle
+  - exact_revision_distinct_principal_release
+critical_negative_cases:
+  - wrong_jurisdiction
+  - wrong_product_comp
+  - duplicate_sale_event
+  - insufficient_verified_comps
+  - missing_material_cost
+  - changed_evidence_invalidates_approval
+release_defaults:
+  publish_customer_price: false
+  enable_external_outreach: false
+  promote_unverified_lane: false
+```
+
+```text
+evaluate(parcel, strategy, scope):
+    subject, authority = resolve_from_accepted_evidence(parcel, scope)
+    if not authority.verified:
+        return investigate(known_independent_facts(subject), missing_authority_step)
+    program = derive_by_right_and_physical_fit(subject, authority, strategy)
+    gaps = validate_dependencies(program, comps, costs, financing, rights)
+    if gaps:
+        return investigate(accepted_findings(subject, program), prioritize_next_step(gaps))
+    range = deterministic_residual_range(program, comps, costs, financing)
+    if not release_approved_for_exact_revision(range.evidence_and_inputs):
+        return internal_review_only(range, investor_view_without_price)
+    return released_memo(disposition, range, evidence, reversal_conditions)
+```
+
 ## Two connected jobs and the factory stack
 
 The land-development harness evaluates deals. The software factory improves how reliably the harness evaluates the next deal. They connect through a reviewed, reproducible failure record—not shared credentials or autonomous production edits. Reuse common building blocks; own land-specific evidence, jurisdiction, comps, underwriting and decision semantics. The diagrams are architectural references, not commands, vendor commitments or proof of existing capabilities.
@@ -66,7 +128,7 @@ Confirmed source gap: `plotlot/scripts/ci_eval_gate.py` warns and continues when
 
 ## First milestone: one complete parcel-to-decision workflow
 
-Select an independently reviewed, permitted real parcel whose mailing city differs from its governing jurisdiction. Do not invent a parcel or publish private leads. Through the normal PlotLot investor entry point, resolve identity/jurisdiction, retrieve applicable evidence, compute supported yield and a comp-backed low/base/high acquisition range where inputs permit, and render a reproducible memo. The positive benchmark requires approved comp lanes, complete versioned costs/financing and independent tolerances.
+Start in Miami-Dade. Select an independently reviewed, permitted real parcel whose mailing city differs from its governing jurisdiction. Do not invent a parcel or publish private leads. Through the normal PlotLot investor entry point, resolve identity/jurisdiction, retrieve applicable evidence, compute supported yield and a comp-backed low/base/high acquisition range where inputs permit, and render a reproducible memo. The positive benchmark requires approved comp lanes, complete versioned costs/financing and independent tolerances.
 
 Replay with jurisdiction evidence removed: preserve independent findings, identify what must be resolved, and withhold dependent yield/underwriting/price. A deliberately wrong jurisdiction must fail even if every other case passes.
 
@@ -78,7 +140,7 @@ Acceptance:
 - One real reviewed PR demonstrates need/issue → worktree → isolated execution → baseline/candidate evaluation → review, including quality, cost and latency. Missing measurements cannot count as passing evidence.
 - Existing frontend/API agree on revision/results; refresh/restart recovers the run. No fixture fallback, cross-tenant disclosure, stale approval or customer-visible unreleased pricing.
 
-This proves the factory, not all five counties. Expand cases when a jurisdiction, workflow, calculation or reviewed field failure adds a materially different decision risk. First release requires at least one independently passing priced municipality/property/strategy lane per target county, including West Palm Beach, Charlotte and Gastonia, stratified reviewed cohorts, truthful coverage and human acceptance.
+This proves the factory, not all five counties. Advance through Broward and West Palm Beach only in the approved order above. Expand cases when a jurisdiction, workflow, calculation or reviewed field failure adds a materially different decision risk. First release requires at least one independently passing priced municipality/property/strategy lane per target county, including West Palm Beach, Charlotte and Gastonia, stratified reviewed cohorts, truthful coverage and human acceptance.
 
 ## Resume baseline, ownership and stop rules
 
