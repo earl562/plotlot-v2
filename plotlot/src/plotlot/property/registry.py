@@ -42,7 +42,7 @@ def get_provider(county: str) -> PropertyProvider | None:
     """
     _ensure_registered()
     key = county.lower().strip()
-    provider = _PROVIDERS.get(key)
+    provider = _PROVIDERS.get(key) or _PROVIDERS.get(key.removesuffix(" county").rstrip())
     if provider is None:
         return _get_universal_fallback()
     return provider

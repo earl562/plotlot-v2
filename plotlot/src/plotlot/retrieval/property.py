@@ -15,6 +15,7 @@ import logging
 import re
 
 import httpx
+from shapely.geometry import Polygon
 
 from plotlot.core.types import PropertyRecord
 from plotlot.observability.tracing import start_span, trace
@@ -100,7 +101,7 @@ BROWARD_ZONING_URL = (
 )
 BROWARD_PROPERTY_FIELDS = (
     "FOLIO_NUMBER,SITUS_STREET_NUMBER,SITUS_STREET_DIRECTION,"
-    "SITUS_STREET_NAME,SITUS_STREET_TYPE,SITUS_CITY,"
+    "SITUS_STREET_NAME,SITUS_STREET_TYPE,SITUS_STREET_POST_DIR,SITUS_UNIT_NUMBER,SITUS_CITY,"
     "NAME_LINE_1,USE_CODE,BLDG_USE_CODE,BLDG_YEAR_BUILT,"
     "BLDG_ADJ_SQ_FOOTAGE,UNDER_AIR_SQFT,"
     "JUST_BUILDING_VALUE"
@@ -150,8 +151,12 @@ def _extract_city_hint(address: str) -> str:
     return city.lower()
 
 
-def _distance_sq(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    return (lat1 - lat2) ** 2 + (lng1 - lng2) ** 2
+def _broward_street(attrs: dict) -> str:
+    return " ".join(
+        str(attrs.get("SITUS_STREET_" + key) or "").strip()
+        for key in ("NUMBER", "DIRECTION", "NAME", "TYPE", "POST_DIR")
+        if str(attrs.get("SITUS_STREET_" + key) or "").strip()
+    )
 
 
 def _safe_float(val) -> float:
@@ -467,16 +472,17 @@ async def _lookup_broward(
         if remaining and remaining[0] in {"N", "S", "E", "W", "NE", "NW", "SE", "SW"}:
             remaining = remaining[1:]
         street_name = " ".join(remaining)
-        # Remove type suffixes for LIKE match
-        for suffix in ["BLVD", "AVE", "ST", "DR", "CT", "LN", "PL", "RD", "TER", "WAY", "CIR"]:
-            street_name = re.sub(rf"\b{suffix}\b", "", street_name).strip()
+        # Match county's street-name column without deleting words inside names like ST JOHN.
+        street_name = re.sub(r"\s+(BLVD|AVE|ST|DR|CT|LN|PL|RD|TER|WAY|CIR)$", "", street_name)
 
         city_hint = _extract_city_hint(address)
         city_code = BROWARD_CITY_CODES.get(
             city_hint, city_hint.upper() if len(city_hint) == 2 else ""
         )
 
-        where = f"SITUS_STREET_NUMBER='{street_num}' AND SITUS_STREET_NAME LIKE '%{street_name}%'"
+        if not street_name or (city_hint and not city_code):
+            return None
+        where = f"SITUS_STREET_NUMBER='{_escape_where(street_num)}' AND SITUS_STREET_NAME='{_escape_where(street_name)}'"
         if city_code:
             where += f" AND SITUS_CITY='{city_code}'"
 
@@ -486,73 +492,32 @@ async def _lookup_broward(
             out_fields=BROWARD_PROPERTY_FIELDS,
             extra_params={"outSR": "4326", "returnGeometry": "true"},
             limit=None,  # Broward MapServer errors on resultRecordCount without orderBy
+            require_complete=True,
         )
-        if not features and city_code:
-            features = await _query_arcgis(
-                BROWARD_PROPERTY_URL,
-                where=f"SITUS_STREET_NUMBER='{_escape_where(street_num)}' AND SITUS_STREET_NAME LIKE '%{_escape_where(street_name)}%'",
-                out_fields=BROWARD_PROPERTY_FIELDS,
-                extra_params={"outSR": "4326", "returnGeometry": "true"},
-                limit=None,
-            )
-        if not features:
-            span.set_outputs({"error": "no_features_found"})
+        matches = []
+        for feature in features:
+            attrs = feature.get("attributes", {})
+            city = str(attrs.get("SITUS_CITY") or "").strip().upper()
+            if _normalize_address(_broward_street(attrs)) == street and (
+                not city_code or BROWARD_CITY_CODES.get(city.lower(), city) == city_code
+            ):
+                matches.append(feature)
+        if len(matches) != 1:
             return None
-
-        if len(features) > 1:
-
-            def _feature_score(feature: dict) -> float:
-                attrs = feature.get("attributes", {})
-                geom = feature.get("geometry", {})
-                score = 0.0
-
-                situs_city = str(attrs.get("SITUS_CITY") or "").strip().upper()
-                if city_code and situs_city == city_code:
-                    score += 1000
-
-                addr_parts = [
-                    str(attrs.get("SITUS_STREET_NUMBER") or ""),
-                    str(attrs.get("SITUS_STREET_DIRECTION") or ""),
-                    str(attrs.get("SITUS_STREET_NAME") or ""),
-                    str(attrs.get("SITUS_STREET_TYPE") or ""),
-                ]
-                candidate_addr = _normalize_address(" ".join(p for p in addr_parts if p).strip())
-                if candidate_addr == street:
-                    score += 500
-                elif street_name and street_name in candidate_addr:
-                    score += 100
-
-                if lat is not None and lng is not None and geom.get("y") and geom.get("x"):
-                    score -= _distance_sq(lat, lng, geom["y"], geom["x"]) * 1_000_000
-
-                return score
-
-            features = sorted(features, key=_feature_score, reverse=True)
-
-        attrs = features[0].get("attributes", {})
-
-        # Build address from components
-        addr_parts = [
-            str(attrs.get("SITUS_STREET_NUMBER") or ""),
-            str(attrs.get("SITUS_STREET_DIRECTION") or ""),
-            str(attrs.get("SITUS_STREET_NAME") or ""),
-            str(attrs.get("SITUS_STREET_TYPE") or ""),
-        ]
-        full_addr = " ".join(p for p in addr_parts if p).strip()
+        attrs = matches[0]["attributes"]
+        if str(attrs.get("SITUS_UNIT_NUMBER") or "").strip() or not re.fullmatch(
+            r"[0-9A-Za-z]{12}", str(attrs.get("FOLIO_NUMBER") or "")
+        ):
+            return None
+        full_addr = _broward_street(attrs)
 
         # Extract coordinates from feature geometry as fallback (Miami-Dade pattern)
-        geom = features[0].get("geometry", {})
+        geom = matches[0].get("geometry", {})
         feat_lat = lat or geom.get("y")
         feat_lng = lng or geom.get("x")
 
         # Spatial zoning query for Broward
         zoning_code, zoning_desc = "", ""
-        if feat_lat and feat_lng:
-            zoning_code, zoning_desc = await _spatial_query_zoning(
-                BROWARD_ZONING_URL,
-                feat_lat,
-                feat_lng,
-            )
 
         # Query Parcels layer for lot size + parcel geometry
         folio = str(attrs.get("FOLIO_NUMBER") or "")
@@ -566,7 +531,7 @@ async def _lookup_broward(
                 extra_params={"outSR": "4326"},
                 limit=1,
             )
-            if parcel_features:
+            if parcel_features and parcel_features[0].get("attributes", {}).get("FOLIO") == folio:
                 p_attrs = parcel_features[0].get("attributes", {})
                 lot_sqft = _safe_float(
                     p_attrs.get("SHAPE.STArea()")
@@ -575,6 +540,18 @@ async def _lookup_broward(
                     or p_attrs.get("SHAPE_Area")
                 )
                 parcel_geom = _extract_parcel_rings(parcel_features[0])
+                rings = parcel_features[0].get("geometry", {}).get("rings", [])
+                if parcel_geom and len(rings) == 1:
+                    polygon = Polygon(parcel_geom)
+                    if polygon.is_valid and polygon.area > 0:
+                        point = polygon.representative_point()
+                        if -180 <= point.x <= 180 and -90 <= point.y <= 90:
+                            feat_lat, feat_lng = point.y, point.x
+
+        if feat_lat and feat_lng:
+            zoning_code, zoning_desc = await _spatial_query_zoning(
+                BROWARD_ZONING_URL, feat_lat, feat_lng
+            )
 
         span.set_outputs({"folio": folio, "zoning_code": zoning_code})
         return PropertyRecord(

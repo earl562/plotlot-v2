@@ -34,10 +34,8 @@ pytestmark = pytest.mark.skipif(
 # OpenData path serves the whole region, not just one municipality.
 SOUTH_FL_PROBES = [
     # Broward County (gisweb-adapters.bcpa.net)
-    ("101 SE 1st Ave, Fort Lauderdale, FL 33301", "Broward"),
-    ("1234 NW 15th St, Fort Lauderdale, FL 33311", "Broward"),
-    ("1900 Van Buren St, Hollywood, FL 33020", "Broward"),
-    ("500 NE 48th St, Oakland Park, FL 33334", "Broward"),
+    ("100 N Andrews Ave, Fort Lauderdale, FL", "Broward"),
+    ("2600 Hollywood Blvd, Hollywood, FL", "Broward"),
     # Miami-Dade County (gisweb.miamidade.gov)
     ("1400 S Dixie Hwy, Coral Gables, FL 33146", "Miami-Dade"),
     ("1600 NW 7th Ave, Miami, FL 33136", "Miami-Dade"),
@@ -69,16 +67,13 @@ async def test_opendata_returns_zoning_labels_across_3_counties():
         assert pr.zoning_code.strip(), f"{county}/{address}: empty zoning_code"
         print(f"  + {county:11}: {pr.zoning_code:16} ({address})")
         hits += 1
-    assert hits >= 8, f"expected >=8/10 OpenData hits across 3 counties, got {hits}"
+    assert hits == len(SOUTH_FL_PROBES)
 
 
 @pytest.mark.asyncio
-async def test_broward_zoning_uses_geocoded_fallback_when_feature_lacks_geometry():
-    """Broward's MapServer returns property features WITHOUT geometry, so the
-    spatial zoning query must fall back to the geocoded lat/lng. This pins
-    that fallback (the fix for the Broward no-zoning bug)."""
-    address = "101 SE 1st Ave, Fort Lauderdale, FL 33301"
-    geo = await geocode_address(address)
-    pr = await lookup_property(address, "Broward", lat=geo["lat"], lng=geo["lng"])
-    assert pr is not None and pr.zoning_code
-    assert pr.zoning_code == "RAC-CC"  # verified Fort Lauderdale downtown label
+async def test_broward_zoning_is_tied_to_the_exact_county_parcel():
+    pr = await lookup_property("100 N Andrews Ave, Fort Lauderdale, FL", "Broward")
+    assert pr is not None
+    assert (pr.folio, pr.address, pr.zoning_code) == ("504210140030", "100 N ANDREWS AVE", "RAC-CC")
+    unresolved = await lookup_property("101 SE 1st Ave, Fort Lauderdale, FL", "Broward")
+    assert unresolved is None or unresolved.address == "101 SE 1 AVE"

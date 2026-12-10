@@ -298,6 +298,73 @@ class TestLookupProperty:
         assert result.living_area_sqft == 2200.0
         assert result.year_built == 2005
 
+    @pytest.mark.parametrize("mode", ["wrong-street", "ambiguous", "unit", "wrong-city"])
+    async def test_broward_does_not_substitute_a_different_parcel(self, mode):
+        attrs = dict(
+            FOLIO_NUMBER="504210140030",
+            SITUS_STREET_NUMBER="101",
+            SITUS_STREET_DIRECTION="SE",
+            SITUS_STREET_NAME="1",
+            SITUS_STREET_TYPE="AVE",
+            SITUS_CITY="FL",
+        )
+        if mode == "wrong-street":
+            attrs.update(
+                SITUS_STREET_DIRECTION="NE", SITUS_STREET_NAME="17", SITUS_STREET_TYPE="CT"
+            )
+        elif mode == "unit":
+            attrs["SITUS_UNIT_NUMBER"] = "201"
+        elif mode == "wrong-city":
+            attrs["SITUS_CITY"] = "HW"
+        rows = [{"attributes": attrs}]
+        if mode == "ambiguous":
+            rows.append({"attributes": {**attrs, "FOLIO_NUMBER": "504210140031"}})
+        with patch(
+            "plotlot.retrieval.property._query_arcgis", new=AsyncMock(side_effect=[rows, []])
+        ):
+            result = await lookup_property("101 SE 1st Ave, Fort Lauderdale, FL", "Broward")
+        assert result is None
+
+    async def test_broward_sales_center_comes_from_exact_parcel_without_external_geocode(self):
+        row = {
+            "attributes": dict(
+                FOLIO_NUMBER="504210140030",
+                SITUS_STREET_NUMBER="100",
+                SITUS_STREET_DIRECTION="N",
+                SITUS_STREET_NAME="ANDREWS",
+                SITUS_STREET_TYPE="AVE",
+                SITUS_CITY="FL",
+            )
+        }
+        parcel = {
+            "attributes": {"FOLIO": "504210140030"},
+            "geometry": {
+                "rings": [
+                    [
+                        [-80.15, 26.12],
+                        [-80.14, 26.12],
+                        [-80.14, 26.13],
+                        [-80.15, 26.13],
+                        [-80.15, 26.12],
+                    ]
+                ]
+            },
+        }
+        with (
+            patch(
+                "plotlot.retrieval.property._query_arcgis",
+                new=AsyncMock(side_effect=[[row], [parcel]]),
+            ),
+            patch(
+                "plotlot.retrieval.property._spatial_query_zoning",
+                new=AsyncMock(return_value=("R", "")),
+            ),
+        ):
+            result = await lookup_property("100 N Andrews Ave, Fort Lauderdale, FL", "Broward")
+        assert result and result.folio == "504210140030"
+        assert result.lng is not None and -80.15 < result.lng < -80.14
+        assert result.lat is not None and 26.12 < result.lat < 26.13
+
     @pytest.mark.asyncio
     async def test_palm_beach_success(self):
         mock_features = [
