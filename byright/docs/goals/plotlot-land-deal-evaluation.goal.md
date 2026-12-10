@@ -10,132 +10,161 @@ Deliver a reproducible deal memo. Establish parcel identity, governing jurisdict
 
 Build the software factory around this outcome. Inspect the existing checkout and reuse working infrastructure. For every meaningful change, name the investor decision or operator workflow it improves, define acceptance criteria, reproduce the baseline, make the smallest complete change and compare results on the same cases. Record quality, cost and latency. Require human review for production promotion and external acquisition outreach.
 
-## Build plan: zoning and density first
+## Build plan: prove the zoning and density answer first
 
-**Primary customer question:** “What rules apply to this parcel, and how many units do those rules allow?” ByRight must answer that question on its own merits, even when physical fit or land pricing cannot be completed. This is land evaluation. Lead sourcing, CRM, development comparisons and outreach are downstream, not the first product.
+**Product contract:** Given a land parcel, a proposed residential use and an as-of date, ByRight shows which authority governs the land, what zoning and overlays apply, whether the use is by right, and what unit cap follows from the *applicable rule*. It separately states what might physically fit. It never guesses a number to fill a card. A useful zoning answer must work without a price, a chat, or a lead funnel.
 
-**First customer result:** An evidence-backed **Zoning & Density** card in the existing PlotLot analysis page. It shows the verified parcel and planning authority, applicable district and overlays, whether the selected use is by right, the statutory density or lot-based limit, and the resulting by-right unit cap **if calculable**. Separately show preliminary site yield, or why it cannot be estimated. Every material rule has its effective date, citation, source snapshot and computation basis. Show what the customer can rely on today and what remains unresolved.
+**First build:** On the existing PlotLot analysis page, let an authorized investor open **Zoning & Density** for one independently reviewed Miami-Dade parcel. A reviewer must be able to reproduce the answer from the cited sources and calculation. Use the existing Miami Gardens candidate only if it independently qualifies; a postal-city mismatch and county map label are not a verified ordinance result. Nothing in this plan approves that parcel or its zoning.
 
-| Result | Exactly what it means | Do not confuse it with |
+### What shows above the fold
+
+| Field | What it shows | If the evidence is insufficient |
 | --- | --- | --- |
-| Governing authority | Authority that governs the proposal; resolve municipal, county, split-area or other applicable authority as needed | Mailing city or centroid lookup |
-| Applicable zoning | Parcel-specific district and controlling overlay/rule versions as of the run date | A map label without an accepted effective rule |
-| Allowed use | By right, prohibited, discretionary, or unverified for the proposed product | Density entitlement or development approval |
-| Density and legal unit cap | Published density or other unit rule, its applicability, area basis, rounding method and any binding unit limit | Buildable layout, market demand or underwriting |
-| Preliminary site yield | Supported concept-level unit count or range from geometry, access, parking and other evidenced constraints | Permit approval, a surveyed design, or the legal cap itself |
-| Acquisition economics | Conditional downstream comparison and residual budget based on the supported program and approved evidence | The headline land-use answer, or a number to fill an unknown |
+| Parcel and governing authority | Canonical ID, footprint, governing authority for the specific proposal, and as-of date | Preserve independently verified identity/area; explain missing or ambiguous authority. Never infer municipality from the mailing city or centroid. |
+| District and overlays | Each applicable map designation and controlling ordinance provision, with source date and effective date separately | Label a map designation as mapped evidence only; identify the unresolved overlay, rule or effective date. |
+| Proposed use | By right, prohibited, discretionary, or unverified for **this** proposal | Ask for the specific missing use definition or proof. A discretionary path is not by right. |
+| Density rule and legal unit cap | Rule text reference, rate or other governing unit measure, area basis, rounding, binding limit and reproducible calculation | Say which input/rule blocks the number; never show zero for an unknown. A stated rate is not a computed capacity. |
+| Preliminary physical yield | Separately evidenced concept yield/range or binding site constraint | State what dimensions, access, parking, setback or other evidence is needed. No inference from the legal cap. |
+| Deal economics | Downstream only, after a supported program and required approvals | Leave the price unpublished. No effect on accepted zoning facts. |
 
-**Example of honest partial output:** “Planning authority: verified. Base district: evidence available. Overlay applicability is unresolved. By-right unit cap: not yet verified. Next check: confirm which overlay applies to this full parcel.” A separately verified parcel area remains visible. Never convert unknown, unsupported, or missing into zero or a refusal on unrelated facts.
+**Concrete UX:** “Mapped R-1 • city rule review incomplete. Legal unit cap: not verified. Next check: confirm whether an overlay modifies residential density for this exact parcel.” Above the fold, the user sees the answer and why it stopped; one click opens the source or a rights-permitted extract. Show loading, partial, verified and blocked states in the same UI. Never make an investor read a chat transcript or find this inside a PDF.
 
-### Phases and exit evidence
+### Work packages, not one big rebuild
 
-| Phase | Build in this order | Exit condition |
+| Part | Build and reuse | Pass before advancing |
 | --- | --- | --- |
-| **0. Reconcile the branch and prove the analysis path** | Use the existing PlotLot page, signed workspace, engine and reviewed stores on the current draft PR. Pin the exact branch head, source permissions, manifests and known failures before editing. | The signed browser starts and recovers exactly one run after a restart. Another workspace cannot read it. Log the run, revision, dataset and evidence references without leaking private source records. |
-| **1. Resolve the legal location** | Resolve canonical parcel ID and full footprint before checking municipality or planning authority. Persist versioned authority, source dates, geometry/CRS and overlap facts. | Miami-Dade positive case, misleading postal city, wrong similarly named parcel, split boundary and missing authority. A conflict or split not independently resolved cannot silently route to one jurisdiction. |
-| **2. Deliver verified zoning and density** | Resolve district, relevant overlays and effective governing rules. Implement one independently reviewed Miami-Dade municipality/product ruleset: use classification, density basis, dwelling-unit limits, precedence, exceptions and rounding. Surface the result in the existing UI. | A rights-cleared real parcel has a reviewer-reproducible zoning/use/units answer. Render the source and calculation beside the output. Rule conflict, unknown overlay, unverified area basis, stale effective date and a deliberately wrong jurisdiction must each block only the dependent result. Report correct positives separately from abstentions. |
-| **3. Show preliminary site fit** | Apply parcel dimensions, setbacks, frontage, access, parking and mapped constraints to a simple buildable envelope. Compare no more than two plausible by-right concepts in the pilot. | For each concept show why it fits, why it does not, or which input blocks confirmation. Demonstrate a case where legal density and physically plausible yield differ. Never imply a permit or professional site determination. |
-| **4. Add comp-backed underwriting** | Connect the supported concept to independently verified land and finished-product comps, reviewed costs/financing and deterministic low/base/high economics. Keep the visible zoning result independent of this stage. | A reviewer can inspect selected and rejected comps, reproduce the price math and see the binding assumption. Missing cost, wrong comp lane, stale approval, or incomplete retrieval withholds price. Price release requires the existing distinct-principal controls. |
-| **5. Prove adaptive diligence and expand** | Let the agent rank unresolved questions, choose permitted checks and update affected outputs when approved evidence arrives. Prove with a bounded fixture event before enabling an opt-in live watch. | Source outage, restart, and new evidence exercises produce traceable, non-duplicated revisions. Then qualify Broward and West Palm Beach in order; keep Mecklenburg and Gaston in the original release scope. Do not use this zoning milestone to bypass the full priced-release gate. |
+| **Z0 · Reproduce the browser baseline** | Existing PlotLot page, authenticated workspace and private runner, existing durable reservation/revision records | Signed browser starts once; after service restart it recovers the same run ID and revision without a second start. A second tenant cannot read result or source. Use existing GIS and restart harnesses. |
+| **Z1 · Establish authority** | Exact parcel reconciliation, full polygon, authoritative boundaries and applicability rules; store source version and effective dates | Wrong similarly named parcel fails before downstream calls. Mailing city mismatch can succeed. Split/unresolved jurisdictions stop dependent results, not the verified parcel facts. |
+| **Z2 · Deliver verified zoning and density** | One reviewed municipality/product rule pack; versioned district, overlays, allowed use, density math and cited result card | A human reproduces one real Miami-Dade result from authorized evidence. Positive, ambiguous and unfavorable cases all render truthfully. No maximum unit count when a material rule is unknown. |
+| **Z3 · Add preliminary site fit** | Available dimensions, setbacks, frontage/access and site constraints; at most two plausible concepts for the pilot | Demonstrate where physical yield is less than the legal cap, and where it cannot be estimated. Don’t imply permit approval or survey-level certainty. |
+| **Z4 · Add optional price and scenario economics** | Supported by-right concept, reviewed comp sets and costs; deterministic residual math; retained review/release checks | Bad comps, missing costs or invalid approval withhold price independently of zoning. Show market value, residual budget and approved offer as separate concepts. |
+| **Z5 · Prove follow-through and expand** | Agent monitors scoped, approved evidence, reevaluates affected nodes, shows decision diff | Run source interruption, restart and evidence-update tests. Earn Broward, then West Palm Beach, by municipality and lane. Retain Mecklenburg and Gaston in the broader release scope. |
 
-**First implementation slice:** Phases 0–2 through the existing UI, starting with the Miami Gardens discovery candidate only if it qualifies. If the first municipality's authoritative rules or a candidate's evidence cannot be cleared, document exactly what is missing and pursue other permitted Miami-Dade candidates. Do not invent a positive case, change pilot order, or build underwriting in place of the missing legal answer.
+**Scope of first implementation PR:** Z0 baseline reconciliation plus the minimum signed flow needed for the next gate. Do not start a new host, replace the frontend, or reimplement a proven runner. Freeze the authorized Miami-Dade evidence candidate and reviewer expectations in parallel; a missing external rights/authority requirement does not block safe reproduction or replay work. Z0–Z2 together are the first customer milestone. Z4 and the existing five-county release acceptance remain required for a fully priced release, not for accepting an independently verified zoning card.
 
-### Zoning-first architecture
+### Architecture: proposal, proof, projection
 
 ```mermaid
 flowchart LR
-    UI["Existing PlotLot analysis page"] --> API["Signed workspace API"]
-    API --> H["OpportunityHarness: durable run and revision"]
-    H --> A["Evidence agent: propose next checks"]
-    A --> G["Approved-source gateway"]
-    G --> S["Versioned geometry, maps, ordinance and reviews"]
-    S --> R["Deterministic authority and rule resolution"]
-    R --> D["Use, density basis and by-right cap"]
-    S --> F["Physical fit and concept envelope"]
+    UI["Existing PlotLot page"] --> API["Signed workspace API"]
+    API --> H["OpportunityHarness / revision owner"]
+    H --> A["Evidence agent: propose next permitted check"]
+    A --> G["Source policy and retrieval gateway"]
+    G --> E["Pinned map, ordinance and geometry evidence"]
+    E --> R["Accepted authority and versioned rule pack"]
+    R --> D["Deterministic use, density and unit cap"]
+    D --> C["Zoning & Density card"]
+    C --> UI
+    E --> F["Preliminary site-fit calculation"]
     D --> F
-    H --> P["Versioned result projection and proof links"]
-    D --> P
-    F --> P
-    P --> UI
-    F --> U["Comps and residual price, downstream only"]
-    U --> X["Qualified review and exact-revision price release"]
-    X --> P
+    F --> U["Approved comp and acquisition economics"]
+    U --> V["Distinct-principal price release"]
+    H --> L["Append-only run, revisions and redacted receipts"]
 ```
 
-Keep a source record (publisher, jurisdiction, document/layer, official link or permitted reference, version, effective/captured dates, digest, rights), an accepted claim (subject, exact span, dependencies, reviewer/status), and a result (value, units, evidence, calculation inputs, rule version, blockers) as distinct records. The model can propose evidence and explain it; it cannot decide an effective rule, calculate an authoritative cap, or promote coverage. Published zoning and density never depend on pricing data. Pricing may depend on confirmed yield; refreshes update the affected dependency and do not silently change historical results.
+- **One owner of the run:** reuse the deterministic harness and typed tool registry. The agent picks the next material question and proposes cited evidence. Code decides authority, eligibility, arithmetic and what can be shown. Never put legal/math decisions in the browser or pricing in the zoning result contract.
+- **Rule pack, not a prompt:** pin authority, parcel/product coverage, version, reviewer, effective dates, applicability predicates, precedence rules, unit/area basis, rounding and provenance for every operative rule. Adopted, effective, captured and superseded dates are distinct. Do not default to “latest wins,” combine adjacent municipalities, or assume an overlay always replaces or never replaces a base rule. Unsupported applicability is an explicit block, not a fuzzy confidence score.
+- **Three linked records:** evidence (publisher, source reference/version, effective/capture dates, rights, digest); accepted claim (subject, authority, rule or observation, exact source span, status, dependencies); result (value, units, claim IDs, operation/input trace, blockers). A permitted source pointer or excerpt must be inspectable; a hash is not an explanation.
+- **Revision safety:** partition access by owner/workspace. Check current grant and expected run revision at write and read boundaries. Refresh creates a successor; mark dependent stale results when evidence changes, while preserving history subject to rights and retention. Replay the frozen revision without fresh network/model calls. Dedupe retries using the existing stored reservation. Never clear an old sample by replacing it with a convenient fixture.
 
-### Proposed YAML: first ticket and acceptance contract
+### YAML execution contract
+
+Proposed implementation contract, not an activated configuration or actual ordinance.
 
 ```yaml
-goal: byright_zoning_and_density_first
-mode: private_review
-approved_pilot_order:
+goal: zoning_density_first
+first_milestone: Z0_to_Z2
+product: small_residential_infill
+selected_real_parcel: null
+pilot_order:
   - {county: Miami-Dade, municipality: independently_verified}
   - {county: Broward, municipality: independently_verified}
   - {county: Palm Beach, municipality: West Palm Beach}
 retained_release_scope: [Mecklenburg, Gaston]
-primary_result:
-  fields: [parcel_identity, governing_authority, effective_district, overlays,
-           proposed_use_status, density_rule, area_basis, by_right_unit_cap]
-  use_states: [by_right, prohibited, discretionary, unverified]
-  result_states: [verified, blocked, unsupported]
-  missing_numeric_result: null
-  require_versioned_source_and_effective_date: true
-secondary_results:
-  physical_fit: requires_supported_geometry_and_site_constraints
-  price: requires_supported_program_and_approved_pricing_evidence
-qa:
-  positive: [rights_cleared_real_parcel, independent_rule_reproduction]
-  critical_negative: [wrong_parcel, wrong_jurisdiction, unresolved_overlay,
-                      wrong_area_basis, wrong_rounding, stale_rule, conflicting_rules]
-  compare_separately: [legal_cap, physical_yield, price_eligibility]
-  required_runtime: [signed_browser, restart_recovery, tenant_isolation, deterministic_replay]
-  allow_county_wide_promotion: false
-  allow_unapproved_price_or_outreach: false
+rule_pack:
+  require: [governing_authority, applicability, exact_source_span, effective_period,
+            supported_use, precedence, area_basis, rounding, reviewed_version]
+  unknown_numeric_value: null
+  allow_map_label_as_ordinance: false
+  allow_model_to_certify_rule: false
+surfaces:
+  primary: [governing_authority, district, overlays, proposed_use, density_rule, legal_unit_cap]
+  separate: [physical_yield, acquisition_price]
+  preserve_supported_fields_on_partial: true
+modes:
+  fixture: {network: deny, legal_coverage_claim: false}
+  recorded_real_review: {network: deny, rights_review: required, independent_review: required}
+  permitted_refresh: {source_policy: allowlist, creates_successor: true}
+release:
+  pilot_customer_pricing: false
+  county_wide_support: false
+  external_outreach: false
+  strict_required_case_inventory: true
+  critical_false_accept_tolerance: 0
 ```
 
-### Pseudocode: return the zoning answer independently
+### Pseudocode: independently replayable zoning projection
 
 ```text
-evaluate_zoning(request, run):
-    subject = confirm_exact_parcel_and_full_geometry(request, run.permitted_sources)
-    if not subject.verified:
-        return blocked("parcel_identity", subject.reason)
+analyze(parcel_request, use, as_of, verified_workspace):
+    run = recover_or_reserve_exact_run(parcel_request, use, as_of, verified_workspace)
+    subject = require_exact_parcel_and_footprint(run)
+    if not subject.accepted: return project(blocked_identity(subject.reason))
 
-    authority = resolve_governing_authority(subject, run.as_of)
-    if not authority.verified:
-        return project(verified_facts(subject), blocked("authority", authority.reason))
+    authority = adjudicate_full_parcel_authority(subject, as_of)
+    if not authority.accepted:
+        return project(subject, block("authority", "legal_cap", authority.reason))
 
-    evidence = load_permitted_effective_rules(subject, authority, run.as_of)
-    zoning = resolve_district_overlays_and_precedence(evidence)
-    use = classify_proposed_use(zoning, request.product)
-    if not zoning.complete_for(request.product) or use.is_unverified:
-        return project(verified_facts(subject, authority, zoning, use),
-                       blocked("density", next_material_verification(evidence)))
+    candidates = gather_permitted_rule_evidence(subject, authority, as_of)
+    rules = resolve_effective_rule_pack(candidates, authority, use, as_of)
+    if not rules.complete_for_use:
+        return project(subject, authority, accepted_map_facts(candidates),
+                       block("legal_cap", rules.missing_or_conflicting_inputs))
 
-    # A use can be resolved without having a numerical density answer.
-    if use.is_prohibited or use.is_discretionary:
-        return project(zoning, use, no_by_right_scenario_for_this_use())
+    use_status = classify_use_by_accepted_rules(use, rules)
+    if use_status != BY_RIGHT:
+        return project(subject, authority, rules, use_status, legal_cap=null)
 
-    basis = resolve_rule_specific_area_and_rounding(zoning, subject, evidence)
+    basis = derive_prescribed_area_or_lot_basis(subject, rules)
     if not basis.verified:
-        return project(zoning, use, blocked("unit_cap", basis.reason))
+        return project(subject, authority, rules, use_status, block("legal_cap", basis.reason))
 
-    cap = apply_versioned_density_and_unit_limits(zoning, use, basis)
-    publish_zoning_card(zoning, use, cap, cited_calculation_trace())
-    queue_optional_site_fit_revision_if_evidence_supports_it(run, subject, cap)
-    # No physical count or price is inferred from cap alone.
+    legal = apply_reviewed_unit_limits_exactly(rules, basis)
+    assert resolvable_evidence_links(legal.inputs, legal.binding_rule)
+    record_revision_if_current(run, legal)
+    return project(legal, physical_yield=null, acquisition_price=null)
 ```
 
-Do not apply a generic units-per-acre formula. A ruleset may use another denominator, per-lot controls, a specific rounding convention or concurrent constraints; apply only the validated rule for the proposal. Replay must reproduce the same rule selection, inputs, output and reason codes from recorded evidence with fresh networking/model calls disabled.
+Only the rule pack specifies whether the relevant calculation uses gross/net area, lots, overlapping caps or another rule. Use exact units and conversions; don’t introduce floats or round early. A null numerical result carries a reason; a zero is only possible where a verified rule truly produces it. A prohibited/discretionary use is a typed status, not a made-up dwelling count.
 
-### First review checklist
+### Replay pack and gates
 
-- [ ] Freeze one permitted Miami-Dade parcel, one proposal, an as-of date, and independent expected authority, zoning, use and cap.
-- [ ] Demonstrate the existing page resolves the parcel, opens the rule source and reproduces the calculation; distinguish legal cap from physical yield.
-- [ ] Inject the countercases above and verify withheld dependent outputs, preserved independent facts and an actionable reason.
-- [ ] Run signed browser, restart and access tests plus independent arithmetic and rule-precedence tests. Capture exact commits, rights-reviewed snapshot IDs, elapsed time and completion/abstention counts.
-- [ ] Only then advance to Phase 3 buildable fit. Do not describe this as a released land bid or ready county coverage.
+The arithmetic below is **synthetic** and is not a Miami-Dade rule. It tests denominator and rounding independently of the app. The real-parcel oracle must be written by an independent reviewer from authorized, applicable evidence **before** running the product.
+
+```yaml
+fixture: synthetic_density_boundary_v1
+rule: {rate_units_per_acre: 8, required_area_basis: net, rounding: floor_final}
+cases:
+  - {id: below_boundary, net_area_acres: "0.249", gross_area_acres: "0.250",
+     expected_legal_cap: 1, expected_physical_yield: null, expected_price: null}
+  - {id: at_boundary, net_area_acres: "0.250", gross_area_acres: "0.250",
+     expected_legal_cap: 2, expected_physical_yield: null, expected_price: null}
+  - {id: basis_unverified, net_area_acres: null, gross_area_acres: "0.250",
+     expected_legal_cap: null, reason: missing_required_area_basis}
+```
+
+| Gate | Independent expectation and evidence |
+| --- | --- |
+| **Z-G1 · Identity/authority** | Exact subject and governing authority match a rights-reviewed reference. Wrong address variant, geographic edge, split authority or missing authority does not silently resolve. Assert no downstream zoning if authority fails. |
+| **Z-G2 · Time, scope, precedence** | Boundary-date change, overlay with different applicability, out-of-scope district and unresolved conflict. Assert the cited controlling rule or explicit blocker, never a cached prior cap. |
+| **Z-G3 · Density calculation** | Independent symbolic or hand-calculated expected numbers. Boundary, missing basis, unit conversion and rounding cases. Assert exact cap and which rule bound it. Geometry and comp inputs cannot fabricate a zoning count. |
+| **Z-G4 · Surface and evidence** | A reviewed real positive plus blocked comparators through the actual signed page. An independent reviewer opens the source, sees every claim and gets the same result on review. No fixture fallback if an approved source fails. |
+| **Z-G5 · Operations** | Restart, duplicate submit, unavailable source and revoked access. Same run resumes; no cross-workspace reads. Record completion, partial/block reasons, p95 time to useful result and cost, separately for fixtures and real runs. |
+| **Z-G6 · CI is capable of saying no** | Remove one required case in a safe diagnostic and observe the actual hosted check fail; restore and confirm. A successful aggregate, local tests, or a synthetic fixture cannot excuse a critical false accept or certify a municipality. |
+
+**Track value in a reviewed cohort:** correct authority, correct use, exact legal cap where independently knowable, justified versus unexpected abstention, and time to a usable answer. Count cases and denominators, not green checks. “Always abstain” fails the positive cohort. A compelling memo cannot override a wrong zoning outcome.
+
+**Start-of-work receipt:** commit + current existing-page behavior + selected lane or explicit blocker + immutable reviewed case manifest + two nearest concrete failures + next PR owner. Keep later packages below that priority. **Stop conditions:** no eligible evidence, unresolved material conflict or unsafe access blocks promotion; a software blocker with a safe test path remains active work. Preserve the existing draft, no deployment or outbound action by virtue of this file alone.
 
 ## Retained product decisions
 
