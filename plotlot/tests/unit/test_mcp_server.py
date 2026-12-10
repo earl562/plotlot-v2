@@ -573,12 +573,46 @@ async def test_get_comparable_sales_requires_county():
     assert result["comparables"] == []
 
 
+async def test_priority_county_agent_uses_resolved_parcel_and_separates_unclassified_sales():
+    from plotlot.core.types import PropertyRecord, ComparableSale, CompAnalysis
+
+    parcel = PropertyRecord(county="Broward", folio="504210140030", lat=26.1237, lng=-80.1430)
+    sale = ComparableSale(sale_price=210000, sale_date="2026-02-12", parcel_folio="504210140031")
+    with (
+        patch("plotlot.property.lookup_property", AsyncMock(return_value=parcel)),
+        patch(
+            "plotlot.mcp.server.find_comparables",
+            AsyncMock(return_value=CompAnalysis(unclassified_sale_candidates=[sale])),
+        ) as find,
+    ):
+        result = await get_comparable_sales(
+            0, 0, "Broward County", subject_address="100 N Andrews Ave, Fort Lauderdale, FL"
+        )
+    assert find.await_args.args[0] == parcel
+    assert (result["lat"], result["lng"]) == (parcel.lat, parcel.lng)
+    assert result["pricing_status"] == "unpriced"
+    assert result["comparables"] == result["unit_comparables"] == []
+    assert [s["sale_date"] for s in result["unclassified_sale_candidates"]] == ["2026-02-12"]
+
+
+async def test_priority_county_agent_will_not_search_sales_from_an_unresolved_address():
+    with (
+        patch("plotlot.property.lookup_property", AsyncMock(return_value=None)),
+        patch("plotlot.mcp.server.find_comparables", AsyncMock()) as find,
+    ):
+        result = await get_comparable_sales(
+            26, -80, "Broward County", subject_address="not an exact parcel"
+        )
+    assert result["pricing_status"] == "unpriced" and "error" in result
+    find.assert_not_awaited()
+
+
 async def test_get_comparable_sales_exception_returns_error():
     with patch(
         "plotlot.mcp.server.find_comparables",
         AsyncMock(side_effect=RuntimeError("ArcGIS timeout")),
     ):
-        result = await get_comparable_sales(25.7, -80.2, county="Miami-Dade", state="FL")
+        result = await get_comparable_sales(26.7, -80.2, county="Palm Beach", state="FL")
 
     assert "error" in result
     assert "ArcGIS timeout" in result["error"]
@@ -595,7 +629,7 @@ async def test_get_comparable_sales_default_state_is_fl():
         return comp_result
 
     with patch("plotlot.mcp.server.find_comparables", _mock_comps):
-        await get_comparable_sales(25.7, -80.2, county="Miami-Dade", radius_miles=0.75)
+        await get_comparable_sales(26.7, -80.2, county="Palm Beach", radius_miles=0.75)
 
     assert captured["state"] == "FL"
     assert captured["radius_miles"] == 0.75

@@ -1,6 +1,6 @@
 # Five-county research: what can stay local and free
 
-**Decision, December 9, 2026:** Start with one rights-cleared Palm Beach parcel and a blind human review of both land and finished-home sales. The state publishes transaction fields and the county explains its verification method. This is a candidate for a pilot, not an approved parcel. No individual sale, acquisition price, source integration or commercial release was verified in this research.
+**Delivery order (updated December 9, 2026): Miami-Dade and Broward first.** Qualify one rights-cleared parcel in each before expanding the pilot. Keep the existing Palm Beach implementation and the two North Carolina counties in scope; do not treat them as substitutes for these first two. The tool/source research below is unchanged. See the [two-county verification receipt and remaining gates](priority-fl-county-check.md).
 
 ## Ranked tools
 

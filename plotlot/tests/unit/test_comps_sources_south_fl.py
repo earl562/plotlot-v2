@@ -42,6 +42,10 @@ def test_broward_sales_source_registered():
     assert src.source, "missing provenance/source citation"
 
 
+def test_miami_spelling_alias_never_falls_through_to_generic_discovery():
+    assert get_sales_source("FL", "Miami Dade County") is get_sales_source("FL", "Miami-Dade")
+
+
 def test_palm_beach_sales_source_registered():
     src = get_sales_source("FL", "Palm Beach")
     assert src is not None, "Palm Beach curated sales source not registered"

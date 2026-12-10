@@ -340,6 +340,7 @@ async def get_comparable_sales(
     county: str,
     state: str = "FL",
     radius_miles: float = 3.0,
+    subject_address: str | None = None,
 ) -> dict:
     """Find comparable land sales near a location.
 
@@ -353,6 +354,8 @@ async def get_comparable_sales(
                       an empty county is why this previously always returned nothing).
         state:        Two-letter state code (e.g. "CA", "FL").
         radius_miles: Search radius in miles (default 3.0).
+        subject_address: Required in Miami-Dade and Broward. Resolve the exact county parcel
+            first; the county's point replaces caller coordinates. Unclassified sales are leads only.
 
     Returns:
         Candidate historical sales with recorded prices and dates.
@@ -371,6 +374,26 @@ async def get_comparable_sales(
     prop.lng = lng
 
     try:
+        if state.upper() == "FL" and county.lower().strip().removesuffix(" county") in {
+            "miami-dade",
+            "miami dade",
+            "broward",
+        }:
+            from plotlot.property import lookup_property
+
+            subject = (
+                await lookup_property(subject_address, county, state="FL")
+                if subject_address and subject_address.strip()
+                else None
+            )
+            if not subject or not subject.folio or not subject.lat or not subject.lng:
+                return {
+                    "error": "An exact subject address and county parcel location are required",
+                    "comparables": [],
+                    "pricing_status": "unpriced",
+                }
+            prop = subject
+            lat, lng = subject.lat, subject.lng
         result = await find_comparables(prop, state=state, radius_miles=radius_miles)
     except Exception as exc:
         logger.error("get_comparable_sales failed lat=%s lng=%s error=%s", lat, lng, exc)
@@ -405,6 +428,7 @@ async def get_comparable_sales(
         "pricing_status": "unpriced",
         "comparables": candidates("comparables"),
         "unit_comparables": candidates("unit_comparables"),
+        "unclassified_sale_candidates": candidates("unclassified_sale_candidates"),
     }
 
 

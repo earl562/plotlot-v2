@@ -57,7 +57,8 @@ class SalesSource:
 def _norm_county(county: str) -> str:
     """Lowercase + strip a trailing ' county' (matches cost_model / providers)."""
     c = (county or "").strip().lower()
-    return c[: -len(" county")].strip() if c.endswith(" county") else c
+    c = c.removesuffix(" county").rstrip()
+    return "miami-dade" if c == "miami dade" else c
 
 
 # (state_upper, county_normalized) -> SalesSource.
@@ -69,6 +70,10 @@ def _norm_county(county: str) -> str:
 #
 # To add a market: probe the county's ArcGIS server for a parcels-or-sales layer
 # with SALE_PRICE/SALE_DATE fields, then add one entry here.
+BROWARD_SALES_CATALOG = (
+    "https://gisweb-adapters.bcpa.net/arcgis/rest/services/BCPA_EXTERNAL_JAN26/MapServer"
+)
+
 _SALES_SOURCES: dict[tuple[str, str], SalesSource] = {
     # Miami-Dade Property Appraiser — PaGISView parcels layer 0.
     # Sale price + date ride directly on the parcel feature.
@@ -94,13 +99,9 @@ _SALES_SOURCES: dict[tuple[str, str], SalesSource] = {
         source="Miami-Dade County Property Appraiser PaGISView, verified 2026-06-26",
         note="Sale price + date on the parcel feature; 0-3 mi radius query.",
     ),
-    # Broward County Property Appraiser (BCPA) — 2025 Sales layer (MapServer 18).
-    # Separate sales layer (year-bucketed); parcel layer 36 lacks sale price.
-    # Verified fields: SALE_AMOUNT, SALE_DATE, FOLIO_NUMBER (DB-qualified names).
+    # BCPA publishes separate year layers. The catalog is resolved for the requested window.
     ("FL", "broward"): SalesSource(
-        layer_url=(
-            "https://gisweb-adapters.bcpa.net/arcgis/rest/services/BCPA_EXTERNAL_JAN26/MapServer/18"
-        ),
+        layer_url=BROWARD_SALES_CATALOG,
         fields=(
             "SQLGIS02.DATALAYER.Parcel_Polygons.FOLIO",
             "SQLGIS02.DATALAYER.Parcel_Polygons.PARCEL_TYPE",
@@ -110,8 +111,8 @@ _SALES_SOURCES: dict[tuple[str, str], SalesSource] = {
             "SQLGIS02.dbo.BCPA_SALES.SALE_VER",
             "SQLGIS02.dbo.BCPA_SALES.SALE_YEAR",
         ),
-        source="Broward County Property Appraiser (BCPA) 2025 Sales, verified 2026-06-26",
-        note="Year-bucketed sales layer; map to sibling years (17=2026, 19=2024) for broader recency window.",
+        source="Broward County Property Appraiser annual Sales layers",
+        note="Recorded-sale leads only. These layers do not establish product at sale.",
     ),
     # Palm Beach County Property Appraiser — Parcels layer 0.
     # Sale price + date ride directly on the parcel feature.

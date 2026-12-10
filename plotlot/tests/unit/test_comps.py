@@ -271,6 +271,35 @@ async def test_miami_dade_subject_sale_cannot_be_its_own_comp():
     assert result.unit_comparables == []
 
 
+async def test_miami_current_improvements_do_not_generate_a_finished_home_valuation():
+    from unittest.mock import AsyncMock, patch
+    from plotlot.core.types import PropertyRecord
+    from plotlot.pipeline.comps import find_comparables
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    subject = PropertyRecord(
+        county="Miami-Dade", folio="3411360033330", lat=25.968, lng=-80.199, lot_size_sqft=7500
+    )
+    rows = [
+        {
+            "attributes": {
+                "FOLIO": folio,
+                "DATEOFSALE_UTC": today,
+                "PRICE_1": 400000,
+                "LOT_SIZE": 7500,
+                "UNIT_COUNT": units,
+            },
+            "geometry": {"x": -80.199, "y": 25.968},
+        }
+        for folio, units in [("3411360033580", 1), ("3411360033581", 0)]
+    ]
+    with patch("plotlot.pipeline.comps._query_nearby_sales", new=AsyncMock(return_value=rows)):
+        result = await find_comparables(subject)
+    assert len(result.comparables) == len(result.unit_comparables) == 1
+    assert result.adv_per_unit is None and result.estimated_land_value == 0
+    assert result.confidence == 0 and not result.adv_source
+
+
 async def test_miami_dade_duplicate_folios_do_not_inflate_comp_evidence():
     from unittest.mock import AsyncMock, patch
     from plotlot.core.types import PropertyRecord
