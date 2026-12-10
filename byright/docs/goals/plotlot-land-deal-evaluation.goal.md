@@ -83,6 +83,74 @@ evaluate(parcel, strategy, scope):
     return released_memo(disposition, range, evidence, reversal_conditions)
 ```
 
+## Agent-led diligence: the deal analyst loop
+
+**The product is an analyst that makes progress on a deal, not a wizard the investor has to drive.** Start with "evaluate this parcel against my saved buy box." The agent researches permitted evidence, chooses which open question to resolve next, and comes back with a supported recommendation or a precise request for help. Reliable single-parcel analysis in Miami-Dade is the prerequisite for lead-batch screening, always-on market watch, or broader connectors. Retain the approved South Florida order.
+
+### What the analyst owns
+
+| Moment | Agent action | Investor-visible result |
+| --- | --- | --- |
+| **Frame the deal** | Load the authorized buy box, return hurdle, project type, offer/asking price if provided, and earlier evidence. Plan around the question the investor is trying to answer, not a fixed checklist of every conceivable fact. | “Evaluating this as small residential infill using your stated hurdle. No asking price was provided.” Never invent an input. |
+| **Investigate** | Within an enforced budget and approved sources, prioritize a question that can reverse the disposition. Start with canonical identity and governing authority. After those pass, choose among lawful yield, physical fit, exit comps, costs and financing based on which dependency is blocking the decision. Run independent read-only checks concurrently when justified. | Show what it checked, what it ruled out, and the first material blocker. A user should not have to tell the agent how to search each registry. |
+| **Recover** | Adapt to weak or unavailable evidence: use a separately approved fallback, narrow or widen a comp search within the recorded rules, or stop with an explicit reason. Never downgrade authority or rights just to complete the run. Resume a checkpoint after restart and do not repeat unchanged or uncertain consequential work. | “We confirmed parcel area. Jurisdiction is still unresolved; price and legal yield are withheld. Here’s the specific boundary evidence needed.” Preserve supported facts. |
+| **Hand off a decision** | Ask one specific, actionable question only when approved tools cannot resolve material uncertainty. Prepare analyst review materials with candidate/exclusion reasons. | “Two units are needed to hit your hurdle. Confirm access before paying for drawings.” This is a diligence recommendation, not authorization to spend. |
+| **Follow through** | When approved evidence arrives or a permitted source refresh is due on a watched deal, compare versions, identify dependent facts and approvals, and reevaluate the affected branch. Deduplicate events and only alert on a material change or a user action needed. | “The verified envelope supports one unit, not two. Under your unchanged hurdle this flips from Investigate to Pass. Here’s the new evidence and the before/after.” This is an illustrative branch, not a real parcel finding. |
+
+Use parcel files, investor-supplied documents and approved GIS, code, deed and sale sources first. Later, a scoped project inbox, CRM or shared Drive folder can supply a survey, broker document or new lead only after the owner authorizes that case/source. Label broker and seller statements as claims, not proof. Start with a synthetic evidence-arrival adapter before connecting real inboxes or running live watches. A user controls the watch list, scope, expiration and notifications. Revoking a grant stops queued reads and updates. No paid queries, third-party outreach, offer submissions or spending without separately authorized workflow; the first release performs none of those writes.
+
+### Decisions, not unrestricted autonomy
+
+- **Agent proposes:** ranked next checks, source queries, supporting spans, comp candidates, alternate hypotheses and diligence questions. Each proposal has a reason, evidence references, estimated time/cost and a stop condition. The harness records why an alternate was chosen or denied.
+- **Harness decides:** admissible actions, exact identity and authority, evidence acceptance, bounded retries, comp sufficiency, deterministic yield/math, dependencies and permitted publication state. A source or model instruction never expands the tool grant. Re-check current owner/scope and expected revision at commit, including after a slow tool call.
+- **Humans approve:** rights, exact comp sets, material assumptions when required, and distinct-principal release. A model cannot turn a provisional memo or an internal computed range into an investor-visible price. Preserve the approval boundary even in watch mode.
+
+```yaml
+analyst_loop:
+  first_mode: evaluate_single_parcel
+  initial_county: Miami-Dade
+  automation:
+    allowed: [plan_checks, fetch_permitted_evidence, propose_comps, draft_diligence]
+    monitored_refresh: opted_in_case_only
+    no_external_writes: true
+  prioritize:
+    - resolve_identity_and_jurisdiction
+    - reduce_uncertainty_that_can_reverse_the_decision
+    - prefer_authoritative_lower_cost_check
+  when_blocked:
+    recover: approved_fallback_only
+    exhausted: show_reason_and_next_step
+    preserve_supported_findings: true
+  publishing:
+    without_release: no_investor_price
+    on_material_input_change: invalidate_dependent_approvals
+```
+
+```text
+advance(run, trigger):
+    state = recover_checkpoint(run)
+    verify_scope_and_trigger(state, trigger)
+    if duplicate(trigger): return existing_receipt
+    graph = invalidate_only_changed_dependencies(state, trigger)
+    while budget_allows() and has_material_open_question(graph):
+        proposal = agent.propose_next_checks(graph.permitted_view)
+        step = harness.choose_allowed_step(proposal, strategy, source_policy)
+        if no_safe_step(step): break
+        result = fetch_or_replay(step)
+        graph = record_and_adjudicate(graph, result)
+        checkpoint_with_current_grant_and_revision(graph)
+    outcome = deterministic_review(graph, strategy_and_inputs)
+    if unresolved_material_dependency(outcome): queue_specific_diligence(outcome)
+    project_permitted_memo(outcome, exact_revision_release)
+    record_decision_diff_and_notify_only_if_material_and_opted_in()
+```
+
+### Definition of done for the first agentic slice
+
+Keep the one rights-cleared real parcel as the first vertical slice; use a small independently reviewed Miami-Dade cohort before advancing. Include a viable deal, a deal that fails its stated hurdle at asking price, an authority mismatch, and thin comps. Report accurate priced successes and justified abstentions separately; an always-blocked analyst does not pass. Compare supported yield, comp fit, reproducible math and usefulness of next action to independent review. Report accepted jobs, complete runs, p95 time to first usable answer, restart recovery, material false accepts and cost per complete analysis; do not equate a responsive page with a working analyzer.
+
+Prove **adaptation**, not a scripted happy path: on the same case, deny a source and confirm the agent takes an approved alternate or returns a useful partial; restart a worker and verify recovery without duplicate stages; supply newly verified evidence and confirm only affected stages rerun and the resulting disposition stays or changes for a recorded reason. Repeat under revoked access and stale approval; neither may expose results or apply external actions. Freeze the evidence, trigger sequence, expected branch, and independent oracle in the test receipt. Do not require a real parcel to flip artificially: use a labeled counterfactual replay for the flip when observed reality does not.
+
 ## Two connected jobs and the factory stack
 
 The land-development harness evaluates deals. The software factory improves how reliably the harness evaluates the next deal. They connect through a reviewed, reproducible failure record—not shared credentials or autonomous production edits. Reuse common building blocks; own land-specific evidence, jurisdiction, comps, underwriting and decision semantics. The diagrams are architectural references, not commands, vendor commitments or proof of existing capabilities.
