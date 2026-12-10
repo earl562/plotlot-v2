@@ -2,11 +2,6 @@ import { assertNever, candidateScreenLaneLimit, type Comp, CompSchema } from "@b
 import { createEvidenceSnapshot } from "@byright/evidence"
 import { canonicalPalmBeachPcn } from "./palm-beach-property-sales-subject.js"
 import {
-  comparePalmBeachSaleRowsForPurpose,
-  isPalmBeachNewConstructionResale,
-  palmBeachResaleYearBuiltScore,
-} from "./palm-beach-property-sales-quality.js"
-import {
   PALM_BEACH_PROPERTY_SALES_SOURCE_NAME,
   type DiscoveryPage,
   PalmBeachPropertySaleAttributeSchema,
@@ -43,14 +38,15 @@ export function createPalmBeachPropertySalesResult(
   ) {
     return { kind: "blocked", reason: "Palm Beach sales payload was not ArcGIS JSON." }
   }
-  const parsedRows = parsed.data.features.map((feature) =>
-    PalmBeachPropertySaleAttributeSchema.safeParse(feature.attributes),
-  )
+  const rows: PalmBeachPropertySaleAttributes[] = []
+  const asOfDay = input.capturedAt.slice(0, 10)
+  const subjectPcn = canonicalPalmBeachPcn(input.subject.parcelId)
   const transferLimit = parsed.data.exceededTransferLimit
   const discovery: DiscoveryPage = {
     continuation:
       transferLimit === true ? "more" : transferLimit === false ? "terminal" : "unknown",
-    rows: parsedRows.map((result) => {
+    rows: parsed.data.features.map((feature) => {
+      const result = PalmBeachPropertySaleAttributeSchema.safeParse(feature.attributes)
       if (!result.success)
         return { status: "malformed", parcelId: null, saleDate: null, priceCents: null }
       const row = result.data
@@ -71,32 +67,21 @@ export function createPalmBeachPropertySalesResult(
       const priceCents = price
         ? Number(price[1]) * 100 + Number((price[2] ?? "").padEnd(2, "0"))
         : null
-      return {
-        parcelId,
-        saleDate,
-        priceCents,
-        status:
-          !parcelId || !saleDate || !priceCents
-            ? "malformed"
-            : parcelId === input.subject.parcelId
-              ? "subject"
-              : matchesPurpose(row, input.lookup.purpose)
-                ? "candidate"
-                : "current-use-mismatch",
-      }
+      const facts = { parcelId, saleDate, priceCents }
+      if (!parcelId || !saleDate || saleDate > asOfDay || !priceCents)
+        return { ...facts, status: "malformed" }
+      if (parcelId === subjectPcn) return { ...facts, status: "subject" }
+      if (!matchesPurpose(row, input.lookup.purpose))
+        return { ...facts, status: "current-use-mismatch" }
+      rows.push({ ...row, PARID: parcelId, SALE_DATE: saleDate })
+      return { ...facts, status: "candidate" }
     }),
   }
-  const rows = parsedRows
-    .flatMap((result) =>
-      result.success &&
-      (typeof result.data.SALE_DATE !== "number" ||
-        Number.isFinite(new Date(result.data.SALE_DATE).getTime()))
-        ? [result.data]
-        : [],
+  const display = rows
+    .sort(
+      (a, b) =>
+        String(b.SALE_DATE).localeCompare(String(a.SALE_DATE)) || a.PARID.localeCompare(b.PARID),
     )
-    .filter((row) => normalizePcn(row.PARID) !== normalizePcn(input.subject.parcelId))
-    .filter((row) => matchesPurpose(row, input.lookup.purpose))
-    .sort((left, right) => comparePalmBeachSaleRowsForPurpose(left, right, input.lookup.purpose))
     .slice(0, candidateScreenLaneLimit)
   if (rows.length === 0) {
     return {
@@ -108,9 +93,10 @@ export function createPalmBeachPropertySalesResult(
   return {
     kind: "found",
     discovery,
+    hasCurrentMultiUnitUse: display.some((row) => row.PROPERTY_USE.toUpperCase().includes("MULTI")),
     sourceName: PALM_BEACH_PROPERTY_SALES_SOURCE_NAME,
-    evidence: createEvidence(input, rows),
-    comps: rows.map((row, index) => createComp(row, input, index)),
+    evidence: createEvidence(input, display),
+    comps: display.map((row) => createComp(row, input)),
   }
 }
 
@@ -153,11 +139,11 @@ function createEvidence(input: ResultInput, rows: readonly PalmBeachPropertySale
     sourceMode: "live",
     trustLabel: "live",
     capturedAt: input.capturedAt,
-    excerpt: `${PALM_BEACH_PROPERTY_SALES_SOURCE_NAME} returned ${rows.length} ${purposeRowLabel(input.lookup.purpose)} for ${input.lookup.address} using ${locationBasisLabel(input)}: ${sample}.`,
+    excerpt: `Showing ${rows.length} ${purposeRowLabel(input.lookup.purpose)} for ${input.lookup.address} using ${locationBasisLabel(input)}. Current assessor use only; product at sale is unverified. Sample: ${sample}.`,
   })
 }
 
-function createComp(row: PalmBeachPropertySaleAttributes, input: ResultInput, index: number): Comp {
+function createComp(row: PalmBeachPropertySaleAttributes, input: ResultInput): Comp {
   return CompSchema.parse({
     id: `palm_beach_live_${input.lookup.purpose}_${normalizePcn(row.PARID)}_${formatSaleDate(row.SALE_DATE).replaceAll("-", "")}`,
     lane: input.lookup.purpose === "land-comps" ? "land" : "resale",
@@ -165,20 +151,17 @@ function createComp(row: PalmBeachPropertySaleAttributes, input: ResultInput, in
     source: PALM_BEACH_PROPERTY_SALES_SOURCE_NAME,
     sourceUrl: input.response.finalUrl,
     retrievedAt: input.capturedAt,
-    status: `PBCPAO ${row.PROPERTY_USE} sale`,
+    status: `Sale candidate; current PBCPAO use: ${row.PROPERTY_USE}`,
     price: { amount: Math.round(row.PRICE), currency: "USD" },
     saleDate: formatSaleDate(row.SALE_DATE),
-    assetType: rowAssetType(row, input.lookup.purpose),
+    assetType: `Current assessor use: ${row.PROPERTY_USE}; use at sale unverified`,
     lotAreaSquareFeet: Math.round(row.ACRES * squareFeetPerAcre),
-    confidence: index === 0 ? "high" : "medium",
-    score: Math.min(
-      100,
-      Math.max(70, 94 - index * 4 + palmBeachResaleYearBuiltScore(row, input.lookup.purpose)),
-    ),
+    confidence: "review",
+    score: 0,
     includeReason: purposeIncludeReason(input.lookup.purpose),
     similarity: {
       location: input.locationBasis === "radius" ? "unknown" : "same-neighborhood",
-      productType: productType(row, input.lookup),
+      productType: "unknown",
       zoning: "unknown",
       visualEvidence: "not-required",
     },
@@ -189,21 +172,6 @@ function locationBasisLabel(input: ResultInput): string {
   return input.locationBasis === "radius"
     ? "a bounded spatial radius pending per-row distance verification"
     : `neighborhood ${input.subject.neighborhood}`
-}
-
-function productType(
-  row: PalmBeachPropertySaleAttributes,
-  lookup: PalmBeachPropertySalesLookupInput,
-): NonNullable<Comp["similarity"]>["productType"] {
-  if (lookup.purpose === "land-comps" || (lookup.maxAllowedUnits ?? 1) <= 1) {
-    return "match"
-  }
-  return isMultiUnitResale(row) ? "match" : "compatible"
-}
-
-function isMultiUnitResale(row: PalmBeachPropertySaleAttributes): boolean {
-  const propertyUse = row.PROPERTY_USE.toUpperCase()
-  return propertyUse.includes("MULTI")
 }
 
 function formatAddress(row: PalmBeachPropertySaleAttributes): string {
@@ -235,26 +203,6 @@ function purposeTitle(purpose: PalmBeachPropertySalesPurpose): string {
       return "land comp"
     case "resale-comps":
       return "resale comp"
-    default:
-      return assertNever(purpose)
-  }
-}
-
-function rowAssetType(
-  row: PalmBeachPropertySaleAttributes,
-  purpose: PalmBeachPropertySalesPurpose,
-): string {
-  switch (purpose) {
-    case "land-comps":
-      return "Palm Beach vacant land"
-    case "resale-comps":
-      if (isPalmBeachNewConstructionResale(row) && isMultiUnitResale(row)) {
-        return "Palm Beach new construction multi-family resale"
-      }
-      if (isPalmBeachNewConstructionResale(row)) {
-        return "Palm Beach new construction resale"
-      }
-      return "Palm Beach residential resale"
     default:
       return assertNever(purpose)
   }

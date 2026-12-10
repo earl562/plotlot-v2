@@ -82,6 +82,8 @@ export type PalmBeachPropertySalesResult =
   | {
       readonly kind: "found"
       readonly sourceName: string
+      /** Discovery hint for bounded spatial fallback; not the product at sale. */
+      readonly hasCurrentMultiUnitUse: boolean
       readonly evidence: EvidenceSnapshot
       readonly comps: readonly Comp[]
       readonly discovery?: DiscoveryPage

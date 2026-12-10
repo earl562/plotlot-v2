@@ -224,7 +224,7 @@ async function useSpatialResaleFallback(input: {
     (input.lookup.maxAllowedUnits ?? 1) <= 1 ||
     input.lookup.point === undefined ||
     input.httpClient.querySalesNearPoint === undefined ||
-    hasProductMatch(input.neighborhoodResult)
+    (input.neighborhoodResult.kind === "found" && input.neighborhoodResult.hasCurrentMultiUnitUse)
   ) {
     return input.neighborhoodResult
   }
@@ -242,13 +242,9 @@ async function useSpatialResaleFallback(input: {
     response,
     subject: input.subject,
   })
-  return hasProductMatch(spatialResult) ? spatialResult : input.neighborhoodResult
-}
-
-function hasProductMatch(result: PalmBeachPropertySalesResult): boolean {
-  return (
-    result.kind === "found" && result.comps.some((comp) => comp.similarity?.productType === "match")
-  )
+  return spatialResult.kind === "found" && spatialResult.hasCurrentMultiUnitUse
+    ? spatialResult
+    : input.neighborhoodResult
 }
 
 function escapeArcgisSqlText(value: string): string {

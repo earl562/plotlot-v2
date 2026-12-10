@@ -1,6 +1,79 @@
 import { expect, it } from "vitest"
 import { createPalmBeachPropertySalesResult } from "../src/palm-beach-property-sales-results.js"
 
+function resaleScreen(changes: readonly Record<string, unknown>[]) {
+  const subject = "9".repeat(17)
+  return createPalmBeachPropertySalesResult({
+    capturedAt: "2026-03-01T12:00:00Z",
+    subject: { kind: "found", parcelId: subject, neighborhood: "N" },
+    lookup: {
+      parcelId: subject,
+      address: "SYNTHETIC",
+      purpose: "resale-comps",
+      maxAllowedUnits: 1,
+    },
+    response: {
+      kind: "json",
+      statusCode: 200,
+      finalUrl: "https://synthetic.invalid/query",
+      payload: {
+        features: changes.map((change, index) => ({
+          attributes: {
+            PARID: String(index + 1).padStart(17, "0"),
+            SITE_ADDR_STR: "TEST SALE " + index,
+            MUNICIPALITY: null,
+            NBHD: "N",
+            ACRES: 1,
+            SALE_DATE: "2026-03-01",
+            PRICE: 150000,
+            PROPERTY_USE: "MULTI FAMILY",
+            YRBLT: 2027,
+            LAND_MARKET: 100,
+            IMPRV_MRKT: 200,
+            MONTHS_SINCE_SALE: 0,
+            ...change,
+          },
+        })),
+      },
+    },
+  })
+}
+
+it("returns only completed, identifiable sales in both the screen and its evidence excerpt", () => {
+  const result = resaleScreen([
+    { PARID: "bad-id" },
+    { SALE_DATE: "2026-02-30" },
+    { SALE_DATE: "2026-03-02" },
+    { PRICE: 150000.123 },
+    { SALE_DATE: Date.UTC(2026, 2, 1) },
+  ])
+  expect(result.kind).toBe("found")
+  if (result.kind !== "found") throw new Error("The valid same-day closing must survive")
+  expect(result.comps.map((row) => row.address)).toEqual(["TEST SALE 4, Palm Beach County, FL"])
+  expect(result.evidence.excerpt).toContain("TEST SALE 4")
+  expect(result.evidence.excerpt).not.toMatch(/TEST SALE [0-3]/)
+  expect(result.discovery?.rows.map((row) => row.status)).toEqual([
+    "malformed",
+    "malformed",
+    "malformed",
+    "malformed",
+    "candidate",
+  ])
+})
+
+it("never turns today's property use or year built into verified sale-time product evidence", () => {
+  const result = resaleScreen([{}, { PROPERTY_USE: "SINGLE FAMILY", YRBLT: 2024 }])
+  expect(result.kind).toBe("found")
+  if (result.kind !== "found")
+    throw new Error("Valid candidates should remain available for review")
+  expect(result.comps).toHaveLength(2)
+  for (const row of result.comps) {
+    expect(row.similarity?.productType).toBe("unknown")
+    expect(row.confidence).toBe("review")
+    expect(row.assetType).not.toMatch(/new construction/i)
+  }
+})
+
 it("retains excluded and beyond-display rows without inventing recording or at-sale evidence", () => {
   const subject = "9".repeat(17)
   const features = [
