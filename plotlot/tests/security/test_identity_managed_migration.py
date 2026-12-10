@@ -83,3 +83,32 @@ def test_staging_launcher_refuses_untrusted_configuration_before_connecting(mode
         "",
         "Staging startup stopped: ValueError",
     )
+
+
+def test_stale_staging_issuer_stops_launcher_before_database_or_traffic():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "plotlot.staging_db",
+            "serve",
+            "srv-test",
+            "dpg-test-a",
+            "plotlot_staging",
+        ],
+        env={
+            "PATH": os.environ["PATH"],
+            "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
+            "RENDER_SERVICE_ID": "srv-test",
+            "AUTH_ENABLED": "true",
+            "PLOTLOT_ENVIRONMENT": "test",
+            "STAGING_APP_PASSWORD": "synthetic-long-runtime-password",
+            "CLERK_ISSUER": "https://stale.invalid",
+        },
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.strip() == "Staging startup stopped: check CLERK_ISSUER"

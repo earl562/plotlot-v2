@@ -10,6 +10,8 @@ from urllib.parse import quote, urlsplit
 import psycopg2
 from psycopg2.extensions import encrypt_password
 
+from plotlot.staging_identity import StagingIdentityError, verify_config
+
 
 def main() -> None:
     mode, expected_service, host, dbname = sys.argv[1:]
@@ -55,6 +57,8 @@ def main() -> None:
     elif owner is not None:
         raise ValueError("remove owner reference before serving")
 
+    if mode == "serve":
+        verify_config(env)
     with closing(psycopg2.connect(url, sslmode="require")) as c, c.cursor() as cur:
         cur.execute("""SELECT current_user,current_database(),rolsuper,rolbypassrls,
             rolcreaterole,rolcreatedb,rolreplication,
@@ -99,6 +103,9 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
+    except StagingIdentityError as exc:
+        print(f"Staging startup stopped: check {exc}", file=sys.stderr, flush=True)
+        sys.exit(1)
     except Exception as exc:
         # Driver exceptions can include a connection string or a prepared statement.
         print(f"Staging startup stopped: {type(exc).__name__}", file=sys.stderr, flush=True)
