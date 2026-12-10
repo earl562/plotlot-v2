@@ -5,7 +5,7 @@ PlotLot retains its existing frontend, authentication and lifecycle. No provider
 
 ## Run the offline checks
 
-From `byright/`, with Node 24.23.0 and pnpm 10.23.0:
+From `byright/`, with Node 24.23.0, pnpm 10.23.0, and Python 3.8+ available as `python3` for the standard-library pricing cross-check:
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
