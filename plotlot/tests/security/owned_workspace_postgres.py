@@ -86,7 +86,9 @@ def recover_owned_postgres(tag: UUID) -> None:
 
 
 @contextmanager
-def owned_postgres(*, owner_tag: UUID | None = None) -> Iterator[OwnedDatabase]:
+def owned_postgres(
+    *, owner_tag: UUID | None = None, initialize_schema: bool = True
+) -> Iterator[OwnedDatabase]:
     env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
     local = _local_docker(env)
 
@@ -153,9 +155,10 @@ def owned_postgres(*, owner_tag: UUID | None = None) -> Iterator[OwnedDatabase]:
         database = OwnedDatabase(
             admin_url, f"postgresql://plotlot_app:{app_secret}@{port}/workspace_test"
         )
-        database.migrate("015_leased_jobs_outbox")
-        with closing(psycopg2.connect(admin_url)) as conn, conn, conn.cursor() as cursor:
-            cursor.execute("ALTER ROLE plotlot_app LOGIN PASSWORD %s", (app_secret,))
+        if initialize_schema:
+            database.migrate("015_leased_jobs_outbox")
+            with closing(psycopg2.connect(admin_url)) as conn, conn, conn.cursor() as cursor:
+                cursor.execute("ALTER ROLE plotlot_app LOGIN PASSWORD %s", (app_secret,))
         print(f"Owned host DB: {container} label={owner} port={port} cluster={cluster}")
         yield database
     finally:
