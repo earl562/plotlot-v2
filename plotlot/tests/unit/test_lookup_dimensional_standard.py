@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import json
 from contextlib import ExitStack
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from plotlot.core.types import CoastalHeightOverlay, NumericZoningParams, PropertyRecord
-from plotlot.domain.dimensional_standard import DistrictDimensionalStandard
+from plotlot.domain.dimensional_standard import DistrictDimensionalStandard, VerificationStatus
 from plotlot.pipeline.calculator import calculate_max_units
 from plotlot.pipeline.lookup import lookup_address
 from plotlot.storage import dimensional_standards as ds_store
@@ -72,7 +73,9 @@ class TestDimensionalStandardStore:
         # get_dimensional_standard tries the DB first; with no DB reachable it
         # falls back to the fixture store. The contract: same return type as the
         # fixture lookup, None on miss.
-        standard = await ds_store.get_dimensional_standard("Fort Lauderdale", "RS-8")
+        standard = await ds_store.get_dimensional_standard(
+            "Fort Lauderdale", "RS-8", allow_fixture_fallback=True
+        )
         assert isinstance(standard, DistrictDimensionalStandard)
         assert standard.district_code == "RS-8"
         miss = await ds_store.get_dimensional_standard("Nowhere", "ZZ-9")
@@ -193,7 +196,10 @@ async def test_lookup_uses_typed_standard_when_present():
         # Delegate to the real calculator so the DensityAnalysis is real.
         return calculate_max_units(*args, **kwargs)
 
-    standard = ds_store.get_dimensional_standard_from_fixture("Fort Lauderdale", "RS-8")
+    standard = replace(
+        ds_store.get_dimensional_standard_from_fixture("Fort Lauderdale", "RS-8"),
+        verification_status=VerificationStatus.VERIFIED,
+    )
     with ExitStack() as stack:
         mock_get_std, _ = _enter_lookup_patches(
             stack, get_std_return=standard, calc_side_effect=_spy_calc
@@ -257,7 +263,10 @@ async def test_typed_standard_takes_precedence_over_llm_numeric_params():
 
     lookup_mod._pipeline_cache.clear()
 
-    standard = ds_store.get_dimensional_standard_from_fixture("Fort Lauderdale", "RS-8")
+    standard = replace(
+        ds_store.get_dimensional_standard_from_fixture("Fort Lauderdale", "RS-8"),
+        verification_status=VerificationStatus.VERIFIED,
+    )
     with ExitStack() as stack:
         _enter_lookup_patches(stack, get_std_return=standard)
         report = await lookup_address("303 NE 3rd Ave, Fort Lauderdale, FL 33301")

@@ -54,7 +54,7 @@ async def analyze_residential_infill(
     lot_width_ft: float | None = None,
     lot_depth_ft: float | None = None,
     source_url: str = "",
-    allow_fixture_fallback: bool = True,
+    allow_fixture_fallback: bool = False,
 ) -> list[InfillScenarioResult]:
     """Run multiple development scenarios against a real infill lot.
 
@@ -70,6 +70,11 @@ async def analyze_residential_infill(
     standard = await get_dimensional_standard(
         municipality, district_code, allow_fixture_fallback=allow_fixture_fallback
     )
+
+    if standard and (
+        not standard.is_verified_fact_source() or not standard.source_section_id.strip()
+    ):
+        standard = None
 
     # Scenario 1: by-right density (the deterministic Kleyman step).
     results.append(

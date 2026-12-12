@@ -10,10 +10,10 @@ The LLM focuses on what it's good at: reasoning over the data.
 """
 
 import asyncio
+from copy import deepcopy
 import hashlib
 import json
 import logging
-import re
 import time
 from dataclasses import fields as dataclass_fields
 
@@ -43,6 +43,7 @@ from plotlot.retrieval.search import hybrid_search
 from plotlot.retrieval.zoning_crosswalk import crosswalk_zoning_code
 from plotlot.storage.dimensional_standards import get_dimensional_standard
 from plotlot.storage.db import get_session
+from plotlot.security.context import current_tenant_id
 
 logger = logging.getLogger(__name__)
 
@@ -261,12 +262,15 @@ async def lookup_address(address: str) -> ZoningReport | None:
         ZoningReport or None if geocoding fails.
     """
     # Check pipeline cache first
-    cache_key = hashlib.sha256(address.strip().lower().encode()).hexdigest()[:16]
+    cache_key = hashlib.sha256(
+        json.dumps([current_tenant_id(), address.strip().casefold()]).encode()
+    ).hexdigest()
     if cache_key in _pipeline_cache:
         cached_report, cached_time = _pipeline_cache[cache_key]
         if time.monotonic() - cached_time < PIPELINE_CACHE_TTL:
             logger.info("Pipeline cache hit for: %s", address[:40])
-            return cached_report
+            return deepcopy(cached_report)
+        del _pipeline_cache[cache_key]
 
     with start_run(run_name=f"lookup_{address[:30]}"):
         log_params({"address": address, "pipeline_version": PIPELINE_VERSION})
@@ -316,21 +320,8 @@ async def lookup_address(address: str) -> ZoningReport | None:
                 prop_record.bathrooms,
                 prop_record.year_built,
             )
-            # Prefer property record's municipality — more accurate than Geocodio
-            # (e.g., Geocodio returns "Miami" for addresses in Miami Gardens)
-            # Skip abbreviations (Broward uses "MM" for Miramar, "FTL" for Fort Lauderdale)
-            if prop_record.municipality:
-                pa_muni = prop_record.municipality.strip().title()
-                if county.lower() == "miami-dade" and pa_muni == "Unincorporated County":
-                    pa_muni = "Unincorporated Miami-Dade"
-                if pa_muni and len(pa_muni) > 3 and pa_muni.lower() != municipality.lower():
-                    logger.info(
-                        "Municipality override: %s → %s (from property record)",
-                        municipality,
-                        pa_muni,
-                    )
-                    municipality = pa_muni
-                    geo["municipality"] = municipality
+            municipality = parcel_municipality(municipality, county, prop_record.municipality)
+            geo["municipality"] = municipality
         else:
             logger.warning("No property record found for %s in %s County", address, county)
 
@@ -397,141 +388,15 @@ async def lookup_address(address: str) -> ZoningReport | None:
             ordinance_code=crosswalk.search_code if crosswalk.matched else "",
         )
 
-        # ── Phase 3: Deterministic max-units calculation ──
-
-        if (
-            report.numeric_params
-            and report.property_record
-            and report.property_record.lot_size_sqft > 0
-        ):
-            from plotlot.pipeline.extraction_verify import is_field_verified
-
-            lot_width, lot_depth = parse_lot_dimensions(
-                report.property_record.lot_dimensions or "",
-            )
-            if report.numeric_params.property_type == "commercial":
-                report.density_analysis = calculate_max_gla(
-                    lot_size_sqft=report.property_record.lot_size_sqft,
-                    params=report.numeric_params,
-                    lot_width_ft=lot_width,
-                    lot_depth_ft=lot_depth,
-                )
-                logger.info(
-                    "Max GLA: %s sqft (governing: %s, confidence: %s)",
-                    report.density_analysis.max_gla_sqft,
-                    report.density_analysis.governing_constraint,
-                    report.density_analysis.confidence,
-                )
-            else:
-                # San Diego Coastal Height Limit (Prop D) — a 30 ft cap generally
-                # west of I-5 that limits stories and can pull units below base
-                # zoning. Deterministic point-in-polygon, gated to City of San
-                # Diego, CA (a no-op everywhere else). Best-effort: a failure
-                # leaves the firm number intact and surfaces a verify-warning
-                # rather than silently cutting units. Wiring it here (not just in
-                # the SSE route) means the JSON /analyze, batch screening, and the
-                # chat analyze_property tool all apply Prop D consistently.
-                coastal_height_limit: float | None = None
-                try:
-                    from plotlot.pipeline.coastal_overlay import fetch_coastal_height_overlay
-
-                    c_lat = report.property_record.lat or lat
-                    c_lng = report.property_record.lng or lng
-                    if c_lat is not None and c_lng is not None:
-                        coastal = await asyncio.wait_for(
-                            fetch_coastal_height_overlay(
-                                c_lat,
-                                c_lng,
-                                city=municipality,
-                                county=county,
-                                state=state,
-                            ),
-                            timeout=12,
-                        )
-                        if coastal.status != "not_applicable":
-                            report.coastal_overlay = coastal
-                        if coastal.applies and coastal.height_limit_ft:
-                            coastal_height_limit = coastal.height_limit_ft
-                            report.warnings.append(coastal.note)
-                        elif coastal.status == "unverified":
-                            report.warnings.append(coastal.note)
-                except Exception as exc:  # noqa: BLE001 — non-blocking
-                    logger.warning("Coastal overlay step skipped: %s", exc)
-
-                # ── Verified-fact path (WIRE-1.1b) ──
-                # Before LLM-extracted params, try the typed dimensional
-                # standard: a verified-fact row from the ordinance's Schedule
-                # of District Regulations, stored at ingestion time. When
-                # present, it replaces NumericZoningParams as the calculator
-                # input and the result is labeled origin=local_authority
-                # (verified-fact grade), not assumption-grade LLM extraction.
-                # District code: prefer the crosswalked ordinance code (the
-                # code book's label) so the right row is read out of a
-                # multi-district dimensional table; fall back to the parcel's
-                # GIS zone code, then the LLM-reported district string.
-                typed_standard: DistrictDimensionalStandard | None = None
-                lookup_codes: list[str] = []
-                if crosswalk.matched and crosswalk.search_code:
-                    lookup_codes.append(crosswalk.search_code)
-                if gis_zoning_code:
-                    lookup_codes.append(gis_zoning_code)
-                if report.zoning_district:
-                    lookup_codes.append(report.zoning_district)
-                seen: set[str] = set()
-                for code in lookup_codes:
-                    key = code.strip().upper()
-                    if not key or key in seen:
-                        continue
-                    seen.add(key)
-                    try:
-                        typed_standard = await get_dimensional_standard(municipality, code)
-                    except Exception as exc:  # noqa: BLE001 — DB may be offline
-                        logger.debug(
-                            "Dimensional standard lookup failed for %s/%s: %s",
-                            municipality,
-                            code,
-                            exc,
-                        )
-                        typed_standard = None
-                    if typed_standard is not None:
-                        logger.info(
-                            "Typed dimensional standard found for %s/%s → "
-                            "verified-fact density path (origin=local_authority)",
-                            municipality,
-                            code,
-                        )
-                        break
-
-                if typed_standard is not None:
-                    report.density_analysis = calculate_max_units(
-                        lot_size_sqft=report.property_record.lot_size_sqft,
-                        params=typed_standard,
-                        lot_width_ft=lot_width,
-                        lot_depth_ft=lot_depth,
-                        height_limit_ft=coastal_height_limit,
-                    )
-                else:
-                    # LLM-extracted fallback (origin=unknown, assumption grade).
-                    report.density_analysis = calculate_max_units(
-                        lot_size_sqft=report.property_record.lot_size_sqft,
-                        params=report.numeric_params,
-                        lot_width_ft=lot_width,
-                        lot_depth_ft=lot_depth,
-                        density_verified=is_field_verified(
-                            report.extraction_verification, "max_density_units_per_acre"
-                        ),
-                        min_lot_area_verified=is_field_verified(
-                            report.extraction_verification, "min_lot_area_per_unit_sqft"
-                        ),
-                        height_limit_ft=coastal_height_limit,
-                    )
-                logger.info(
-                    "Max units: %d (governing: %s, confidence: %s, origin: %s)",
-                    report.density_analysis.max_units,
-                    report.density_analysis.governing_constraint,
-                    report.density_analysis.confidence,
-                    report.density_analysis.origin,
-                )
+        await apply_parcel_yield(
+            report,
+            municipality=municipality,
+            county=county,
+            state=state,
+            ordinance_code=crosswalk.search_code,
+            lat=lat,
+            lng=lng,
+        )
 
         # Log analysis metrics
         confidence_map = {"high": 1.0, "medium": 0.66, "low": 0.33}
@@ -554,9 +419,151 @@ async def lookup_address(address: str) -> ZoningReport | None:
         set_tag("status", "success")
 
         # Cache the result
-        _pipeline_cache[cache_key] = (report, time.monotonic())
+        # Downstream underwriting and chat mutate their report. Never cache those changes.
+        if len(_pipeline_cache) >= 256:
+            del _pipeline_cache[next(iter(_pipeline_cache))]
+        _pipeline_cache[cache_key] = (deepcopy(report), time.monotonic())
 
         return report
+
+
+def parcel_municipality(mailing_city: str, county: str, parcel_city: str) -> str:
+    """Normalize the appraiser label before selecting an ordinance index."""
+    name = (parcel_city or "").strip()
+    if len(name) <= 3:  # Broward uses short codes such as MM and FTL.
+        return mailing_city
+    county_key = county.casefold().strip().removesuffix(" county").replace("-", " ")
+    if county_key == "miami dade" and name.casefold() in {
+        "unincorporated county",
+        "unincorporated",
+        "unincorporated miami dade",
+        "unincorporated miami-dade",
+    }:
+        return "Unincorporated Miami-Dade"
+    return mailing_city if name.casefold() == mailing_city.casefold() else name.title()
+
+
+async def _verified_standard(
+    municipality: str,
+    county: str,
+    state: str,
+    code: str,
+) -> DistrictDimensionalStandard | None:
+    if not all((municipality, county, state, code)):
+        return None
+    try:
+        row = await get_dimensional_standard(municipality, code)
+    except Exception as exc:
+        logger.warning("Could not load district standard for %s/%s: %s", municipality, code, exc)
+        return None
+    if row is None:
+        return None
+    if (
+        row.is_verified_fact_source()
+        and row.source_section_id.strip()
+        and row.state.strip().casefold() == state.strip().casefold()
+        and row.county.strip().casefold().removesuffix(" county")
+        == county.strip().casefold().removesuffix(" county")
+        and row.municipality.strip().casefold() == municipality.strip().casefold()
+        and row.district_code.strip().casefold() == code.strip().casefold()
+        and ((row.max_density_units_per_acre or 0) > 0 or (row.min_lot_area_sqft or 0) > 0)
+    ):
+        return row
+    return None
+
+
+async def apply_parcel_yield(
+    report: ZoningReport,
+    *,
+    municipality: str,
+    county: str,
+    state: str,
+    ordinance_code: str,
+    lat: float | None,
+    lng: float | None,
+    skip_overlay: bool = False,
+) -> None:
+    """Use the same parcel, ordinance and constraint rules for JSON, chat and SSE."""
+    from plotlot.pipeline.extraction_verify import is_field_verified
+
+    record = report.property_record
+    if not record or record.lot_size_sqft <= 0:
+        return
+    width, depth = parse_lot_dimensions(record.lot_dimensions or "")
+    params = report.numeric_params
+    if params and params.property_type == "commercial":
+        report.density_analysis = calculate_max_gla(
+            lot_size_sqft=record.lot_size_sqft,
+            params=params,
+            lot_width_ft=width,
+            lot_depth_ft=depth,
+        )
+        return
+
+    standard = None
+    if (
+        record.zoning_code
+        and len(record.municipality.strip()) > 3
+        and (
+            not record.county
+            or record.county.casefold().removesuffix(" county")
+            == county.casefold().removesuffix(" county")
+        )
+    ):
+        standard = await _verified_standard(municipality, county, state, ordinance_code)
+    if standard is not None:
+        if standard.source_section_id not in report.sources:
+            report.sources.append(standard.source_section_id)
+        if not report.zoning_district:
+            report.zoning_district = record.zoning_code
+    elif params is None:
+        return
+    elif not record.zoning_code or not record.municipality.strip():
+        report.warnings.append("Verify parcel jurisdiction and district before estimating yield.")
+        return
+
+    height_limit = None
+    if not skip_overlay:
+        from plotlot.pipeline.coastal_overlay import fetch_coastal_height_overlay
+
+        c_lat = record.lat if record.lat is not None else lat
+        c_lng = record.lng if record.lng is not None else lng
+        if c_lat is not None and c_lng is not None:
+            try:
+                coastal = await asyncio.wait_for(
+                    fetch_coastal_height_overlay(
+                        c_lat, c_lng, city=municipality, county=county, state=state
+                    ),
+                    timeout=12,
+                )
+                if coastal.status != "not_applicable":
+                    report.coastal_overlay = coastal
+                if coastal.applies and coastal.height_limit_ft:
+                    height_limit = coastal.height_limit_ft
+                    report.warnings.append(coastal.note)
+                elif coastal.status == "unverified":
+                    report.warnings.append(coastal.note)
+            except Exception as exc:
+                logger.warning("Coastal overlay step skipped: %s", exc)
+                report.warnings.append(
+                    "Coastal overlay lookup failed. Confirm applicable height restrictions."
+                )
+    inputs = standard if standard is not None else params
+    if inputs is None:
+        return
+    report.density_analysis = calculate_max_units(
+        lot_size_sqft=record.lot_size_sqft,
+        params=inputs,
+        lot_width_ft=width,
+        lot_depth_ft=depth,
+        density_verified=is_field_verified(
+            report.extraction_verification, "max_density_units_per_acre"
+        ),
+        min_lot_area_verified=is_field_verified(
+            report.extraction_verification, "min_lot_area_per_unit_sqft"
+        ),
+        height_limit_ft=height_limit,
+    )
 
 
 @trace(name="agentic_analysis", span_type="AGENT")
@@ -964,136 +971,17 @@ def _build_source_refs(search_results: list | None) -> list[SourceRef]:
     return source_refs
 
 
-def _extract_fallback_insights(
-    search_results: list | None,
-) -> tuple[dict[str, str], NumericZoningParams | None]:
-    if not search_results:
-        return ({}, None)
-
-    combined = " ".join(r.chunk_text for r in search_results if getattr(r, "chunk_text", ""))
-    if not combined:
-        return ({}, None)
-
-    text = re.sub(r"\s+", " ", combined)
-
-    def _search_float(*patterns: str) -> float | None:
-        for pattern in patterns:
-            match = re.search(pattern, text, re.IGNORECASE)
-            if match:
-                try:
-                    return float(match.group(1).replace(",", ""))
-                except (ValueError, TypeError):
-                    continue
-        return None
-
-    def _search_int(*patterns: str) -> int | None:
-        value = _search_float(*patterns)
-        if value is None:
-            return None
-        return int(value)
-
-    def _search_sentence(*patterns: str) -> str:
-        for pattern in patterns:
-            match = re.search(pattern, text, re.IGNORECASE)
-            if match:
-                return match.group(0).strip(" .;")
-        return ""
-
-    def _fmt_ft(value: float | None) -> str:
-        return f"{value:g} ft" if value is not None else ""
-
-    max_height_ft = _search_float(
-        r"(?:maximum|max)\s+height[^.]{0,80}?(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b",
-        r"height[^.]{0,40}?(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b",
-    )
-    max_density_units = _search_float(
-        r"(?:maximum|max)\s+density[^.]{0,80}?(\d+(?:\.\d+)?)\s*(?:dwelling\s+units|units|du)\s*(?:per acre|/acre|du/ac)",
-        r"(\d+(?:\.\d+)?)\s*(?:dwelling\s+units|units|du)\s*(?:per acre|/acre|du/ac)",
-    )
-    far = _search_float(
-        r"(?:floor area ratio|\bFAR\b)[^.]{0,40}?(\d+(?:\.\d+)?)",
-    )
-    lot_coverage_pct = _search_float(
-        r"(?:lot coverage|coverage)[^.]{0,60}?(\d+(?:\.\d+)?)\s*%",
-    )
-    min_lot_area_sqft = _search_float(
-        r"(?:minimum|min)\s+lot\s+(?:size|area)[^.]{0,80}?(\d[\d,]*(?:\.\d+)?)\s*(?:square feet|sq\.?\s*ft|sqft)",
-        r"lot\s+area\s+per\s+unit[^.]{0,80}?(\d[\d,]*(?:\.\d+)?)\s*(?:square feet|sq\.?\s*ft|sqft)",
-    )
-    setback_front_ft = _search_float(
-        r"front(?:\s+yard)?(?:\s+setback)?[^.]{0,40}?(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b"
-    )
-    setback_side_ft = _search_float(
-        r"side(?:\s+yard)?(?:\s+setback)?[^.]{0,40}?(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b"
-    )
-    setback_rear_ft = _search_float(
-        r"rear(?:\s+yard)?(?:\s+setback)?[^.]{0,40}?(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b"
-    )
-    parking_spaces_per_unit = _search_float(
-        r"(\d+(?:\.\d+)?)\s+spaces?\s+per\s+(?:dwelling\s+)?unit",
-    )
-    max_stories = _search_int(r"(\d+)\s+stories?\b")
-    parking_requirements = _search_sentence(r"[^.]{0,80}parking[^.]{0,120}[.]?")
-
-    extracted: dict[str, str] = {
-        "max_height": _fmt_ft(max_height_ft),
-        "max_density": f"{max_density_units:g} units/acre" if max_density_units is not None else "",
-        "floor_area_ratio": f"{far:g}" if far is not None else "",
-        "lot_coverage": f"{lot_coverage_pct:g}%" if lot_coverage_pct is not None else "",
-        "min_lot_size": f"{min_lot_area_sqft:,.0f} sqft" if min_lot_area_sqft is not None else "",
-        "parking_requirements": parking_requirements,
-        "setbacks_front": _fmt_ft(setback_front_ft),
-        "setbacks_side": _fmt_ft(setback_side_ft),
-        "setbacks_rear": _fmt_ft(setback_rear_ft),
-    }
-
-    params = NumericZoningParams(
-        max_density_units_per_acre=max_density_units,
-        min_lot_area_per_unit_sqft=min_lot_area_sqft,
-        far=far,
-        max_lot_coverage_pct=lot_coverage_pct,
-        max_height_ft=max_height_ft,
-        max_stories=max_stories,
-        setback_front_ft=setback_front_ft,
-        setback_side_ft=setback_side_ft,
-        setback_rear_ft=setback_rear_ft,
-        parking_spaces_per_unit=parking_spaces_per_unit,
-    )
-    has_any = any(getattr(params, f.name) is not None for f in params.__dataclass_fields__.values())
-    return (extracted, params if has_any else None)
-
-
 def _extract_claims_from_report(
     args: dict,
     search_results: list | None,
     prop_record,
 ) -> list[Claim]:
-    """Emit typed, provenanced Claims for the zoning facts _agentic_analysis
-    extracted (WIRE-2.1b).
-
-    Grounding rule (criterion 2): a fact is ``verified_fact`` / ``origin=
-    local_authority`` when sourced from indexed ordinance text
-    (``search_results`` non-empty) OR the county GIS zone code
-    (``prop_record.zoning_code`` — a local-authority ArcGIS record). Otherwise
-    it is LLM-fallback: ``assumption`` / ``origin=unknown``.
-
-    Namespace/boundary rule: ``zoning.*`` is a local-authority namespace, so
-    the Claim invariant forbids ``zoning.*`` with ``origin=unknown``. An
-    ungrounded LLM district assertion therefore lives under the distinct
-    ``assumed_zoning.district`` namespace (``origin=unknown``, ``kind=
-    assumption``) — ``zoning.*`` is reserved for local-authority-grounded
-    facts. ``standards.*`` is unconstrained and carries whichever origin the
-    grounding warrants. ``cost.*`` / ``financing.*`` are never emitted here
-    (they come from the pro-forma, not the zoning LLM) and the Claim
-    constructor forbids ``cost.*`` as ``verified_fact`` regardless (criterion 3
-    holds at the emission point by construction).
-    """
+    """A district requires parcel evidence. Numeric claims need independent verification."""
     claims: list[Claim] = []
 
-    ordinance_grounded = bool(search_results)
     gis_code = (getattr(prop_record, "zoning_code", "") or "").strip()
-    district = (args.get("zoning_district", "") or "").strip() or gis_code
-    grounded = ordinance_grounded or bool(gis_code)
+    district = gis_code or (args.get("zoning_district", "") or "").strip()
+    grounded = bool(gis_code)
 
     # Source URL for grounded claims (first ordinance source or empty).
     source_url = ""
@@ -1143,6 +1031,9 @@ def _extract_claims_from_report(
         ("standards.min_lot_width_ft", "min_lot_width_ft"),
         ("standards.parking_spaces_per_unit", "parking_spaces_per_unit"),
     ]
+    from plotlot.pipeline.extraction_verify import is_field_verified, verify_numeric_params
+
+    verification = verify_numeric_params(_extract_numeric_params(args), search_results, gis_code)
     for field_key, arg_key in std_specs:
         val = args.get(arg_key)
         if val is None:
@@ -1153,7 +1044,7 @@ def _extract_claims_from_report(
                 continue
         except (ValueError, TypeError):
             continue
-        if grounded:
+        if gis_code and is_field_verified(verification, field_key.removeprefix("standards.")):
             claims.append(
                 Claim(
                     field_key=field_key,
@@ -1161,7 +1052,7 @@ def _extract_claims_from_report(
                     kind=ClaimKind.VERIFIED_FACT,
                     origin=ClaimOrigin.LOCAL_AUTHORITY,
                     source_url=source_url,
-                    metadata={"grounded_by": "gis_code" if gis_code else "ordinance_text"},
+                    metadata={"grounded_by": "ordinance_text"},
                 )
             )
         else:
@@ -1188,6 +1079,15 @@ def _build_report(
     search_results: list | None = None,
 ) -> ZoningReport:
     """Build ZoningReport from agent submit_report args."""
+    parcel_code = (getattr(prop_record, "zoning_code", "") or "").strip()
+    proposed_code = (args.get("zoning_district") or "").strip()
+    if not parcel_code or (proposed_code and proposed_code.casefold() != parcel_code.casefold()):
+        report = _build_fallback_report(address, geo, prop_record, sources, search_results)
+        report.warnings.append(
+            "Confirm the parcel district before relying on model-derived standards or permitted uses."
+        )
+        return report
+
     # Build numeric params from LLM-extracted values
     numeric_params = _extract_numeric_params(args)
 
@@ -1214,7 +1114,7 @@ def _build_report(
         state=geo.get("state", ""),
         lat=geo.get("lat"),
         lng=geo.get("lng"),
-        zoning_district=args.get("zoning_district", ""),
+        zoning_district=parcel_code,
         zoning_description=args.get("zoning_description", ""),
         allowed_uses=_coerce_list(args.get("allowed_uses", [])),
         conditional_uses=_coerce_list(args.get("conditional_uses", [])),
@@ -1348,50 +1248,19 @@ def _build_fallback_report(
 ) -> ZoningReport:
     """Build report from collected data when LLM doesn't submit."""
     deduped_sources = list(dict.fromkeys(sources))
-    zone_codes = list(
-        dict.fromkeys(
-            code
-            for result in (search_results or [])
-            for code in getattr(result, "zone_codes", [])
-            if code
-        )
-    )
-    extracted, numeric_params = _extract_fallback_insights(search_results)
-    zoning_district = (prop_record.zoning_code if prop_record else "") or (
-        zone_codes[0] if zone_codes else ""
-    )
-    zoning_description = prop_record.zoning_description if prop_record else ""
-    summary_bits = []
-    if zoning_district:
-        summary_bits.append(f"Fallback preserved zoning district {zoning_district}")
-    if numeric_params:
-        summary_bits.append("Recovered partial dimensional standards from retrieved ordinance text")
-
+    zoning_district = prop_record.zoning_code if prop_record else ""
     return ZoningReport(
         address=address,
         formatted_address=geo.get("formatted_address", address),
         municipality=geo.get("municipality", ""),
         county=geo.get("county", ""),
+        state=geo.get("state", ""),
         lat=geo.get("lat"),
         lng=geo.get("lng"),
         zoning_district=zoning_district,
-        zoning_description=zoning_description,
-        setbacks=Setbacks(
-            front=extracted.get("setbacks_front", ""),
-            side=extracted.get("setbacks_side", ""),
-            rear=extracted.get("setbacks_rear", ""),
-        ),
-        max_height=extracted.get("max_height", ""),
-        max_density=extracted.get("max_density", ""),
-        floor_area_ratio=extracted.get("floor_area_ratio", ""),
-        lot_coverage=extracted.get("lot_coverage", ""),
-        min_lot_size=extracted.get("min_lot_size", ""),
-        parking_requirements=extracted.get("parking_requirements", ""),
-        numeric_params=numeric_params,
+        zoning_description=prop_record.zoning_description if prop_record else "",
         property_record=prop_record,
-        summary=("; ".join(summary_bits) + ". " if summary_bits else "")
-        + "Automated analysis incomplete. Property data and ordinance sections were retrieved — "
-        "see sources below for relevant zoning regulations.",
+        summary="Automated analysis incomplete. Verify applicable standards before underwriting.",
         sources=deduped_sources,
         confidence="low",
         source_refs=_build_source_refs(search_results),

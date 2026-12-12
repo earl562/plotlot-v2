@@ -153,7 +153,7 @@ class TestBuildReport:
         report = _build_fallback_report("123 Main St", _make_geo(), None, [])
         assert report.zoning_district == ""
 
-    def test_fallback_salvages_search_result_fields(self):
+    def test_fallback_retains_sources_without_assigning_an_unresolved_parcel_a_district(self):
         result = _make_result(
             zone_codes=["RM-12"],
             chunk_text=(
@@ -173,12 +173,9 @@ class TestBuildReport:
             [result],
         )
 
-        assert report.zoning_district == "RM-12"
-        assert report.max_height == "35 ft"
-        assert report.max_density == "12 units/acre"
-        assert report.setbacks.front == "25 ft"
-        assert report.numeric_params is not None
-        assert report.numeric_params.max_density_units_per_acre == 12.0
+        assert not report.zoning_district
+        assert not report.max_density
+        assert report.numeric_params is None
         assert len(report.source_refs) == 1
 
 
@@ -288,7 +285,9 @@ class TestLookupAddress:
             result = await lookup_address("171 NE 209th Ter, Miami, FL")
 
         assert isinstance(result, ZoningReport)
-        assert result.zoning_district == "R-1"
+        assert result.zoning_district == "RS-4"
+        assert result.numeric_params is None
+        assert result.confidence == "low"
 
     @pytest.mark.asyncio
     async def test_llm_failure_returns_fallback(self):

@@ -185,7 +185,9 @@ class TestStoreAndQuery:
                 source_url=_url,
             )
             for r in rows:
-                got = await ds_store.get_dimensional_standard(municipality, r.district_code)
+                got = await ds_store.get_dimensional_standard(
+                    municipality, r.district_code, allow_fixture_fallback=True
+                )
                 assert got is not None, f"query miss for {municipality}/{r.district_code}"
                 assert got.municipality == municipality
                 assert got.district_code == r.district_code
@@ -226,7 +228,9 @@ class TestIntegrationNumericFieldsPopulated:
                 "Hollywood": ("RS-5", "RM-15", "RM-25"),
             }[municipality]
             for code in district_codes:
-                got = await ds_store.get_dimensional_standard(municipality, code)
+                got = await ds_store.get_dimensional_standard(
+                    municipality, code, allow_fixture_fallback=True
+                )
                 if got is None:
                     continue
                 if all(getattr(got, f) is not None for f in NUMERIC_FIELDS):

@@ -300,7 +300,7 @@ async def get_dimensional_standard(
     municipality: str,
     district_code: str,
     *,
-    allow_fixture_fallback: bool = True,
+    allow_fixture_fallback: bool = False,
 ) -> DistrictDimensionalStandard | None:
     """Look up a typed dimensional standard for (municipality, district_code).
 
@@ -311,9 +311,7 @@ async def get_dimensional_standard(
     LLM-extracted ``NumericZoningParams`` (origin=unknown).
 
     Tries the DB table first (the production source, populated by the ingestion
-    extractor in Slice 3.2); on any DB error, or when no row matches, falls back
-    to the in-memory fixture store so the verified-fact path still works in
-    tests/offline dev without a populated database.
+    extractor in Slice 3.2). Only explicit offline calls can use fixture rows.
 
     Args:
         municipality:  Municipality name (e.g. "Fort Lauderdale").
@@ -344,16 +342,14 @@ async def get_dimensional_standard(
             await session.close()
     except SQLAlchemyError as exc:
         logger.warning(
-            "Dimensional standard DB lookup failed for (%s, %s): %s — falling "
-            "back to in-memory fixture.",
+            "Dimensional standard DB lookup failed for (%s, %s): %s.",
             muni,
             code,
             exc,
         )
     except Exception as exc:  # noqa: BLE001 — DB unreachable in tests/offline
         logger.debug(
-            "Dimensional standard DB lookup unavailable for (%s, %s): %s — "
-            "falling back to in-memory fixture.",
+            "Dimensional standard DB lookup unavailable for (%s, %s): %s.",
             muni,
             code,
             exc,
@@ -414,6 +410,7 @@ async def store_dimensional_standards(
                 existing.max_density_units_per_acre = row.max_density_units_per_acre
                 existing.source_section_id = row.source_section_id
                 existing.source_url = row.source_url
+                existing.verification_status = row.verification_status.value
             else:
                 session.add(
                     DistrictDimensionalStandardORM(

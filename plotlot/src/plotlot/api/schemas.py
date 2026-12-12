@@ -47,6 +47,7 @@ class ConstraintResponse(BaseModel):
 
 
 class MaxAllowableUnitsResponse(BaseModel):
+    origin: str = "unknown"
     max_units: int
     governing_constraint: str
     constraints: list[ConstraintResponse]
