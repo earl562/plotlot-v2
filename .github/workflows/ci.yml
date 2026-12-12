@@ -12,7 +12,7 @@ on:
       - "hotfix/**"
       - "codex/**"
   pull_request:
-    branches: [main]
+    branches: [main, cpt-pro]
   workflow_dispatch:
 
 permissions:
