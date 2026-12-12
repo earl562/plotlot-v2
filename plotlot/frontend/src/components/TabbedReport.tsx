@@ -407,13 +407,15 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
             )}
 
             {/* Site Risk — FEMA flood zone + NWI wetlands */}
-            {report.site_risk && (
+            {report.site_risk ? (
               <div className="space-y-2">
                 <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">Site Risk</h3>
                 <ErrorBoundary>
                   <SiteRiskCard siteRisk={report.site_risk} />
                 </ErrorBoundary>
               </div>
+            ) : (
+              <p className="text-sm text-[var(--text-muted)]">Site risk has not been assessed. Check flood and wetland maps before pricing the parcel.</p>
             )}
 
             {/* Property Intelligence */}

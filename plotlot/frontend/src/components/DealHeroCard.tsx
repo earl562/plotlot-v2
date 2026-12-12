@@ -205,7 +205,7 @@ function WholesaleHero({ report }: { report: ZoningReportData }) {
         { label: "MAO (70%)", value: hasComps ? fmt(mao) : "No recent comps", highlight: hasComps },
         { label: "Repair Est.", value: hasComps ? fmt(repairEst) : "—", subtext: hasComps ? "~10% of ARV" : undefined },
         { label: "Assignment Fee", value: hasComps ? fmt(fee) : "—", subtext: hasComps ? "~5% cap $15K" : undefined },
-        { label: "Comp Sale Age", value: saleAge !== null ? `${saleAge}d` : "No recent comps", subtext: dom !== null ? "median days" : undefined },
+        { label: "Comp Sale Age", value: saleAge !== null ? `${saleAge}d` : "No recent comps", subtext: saleAge !== null ? "median days since sale" : undefined },
       ]}
     />
   );

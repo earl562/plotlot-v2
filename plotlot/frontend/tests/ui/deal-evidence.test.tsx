@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ZoningReportData } from "@/lib/api";
 import { compareAsk, parcelIssue, reportEnvelope, reportForExport, residualModel } from "@/lib/dealEvidence";
+import SiteRiskCard from "@/components/SiteRiskCard";
 import DealHeroCard from "@/components/DealHeroCard";
 import { ParcelEvidence, ProFormaSection } from "@/components/ReportShared";
 
@@ -87,6 +88,22 @@ describe("land deal evidence", () => {
     expect(screen.getByText("-$40,000")).toBeInTheDocument();
     expect(screen.queryByText(/max offer/i)).toBeNull();
     expect(compareAsk(report.pro_forma!, "0")).toMatchObject({ gap: -40000, margin: 16 });
+  });
+
+  it("treats unavailable flood and wetland evidence as incomplete", () => {
+    const { rerender } = render(<SiteRiskCard siteRisk={{
+      flood_zone: null, overall_risk: "low", wetlands: [], has_wetlands: false,
+      risk_flags: [], data_sources: [],
+    }} />);
+    expect(screen.getByText(/Flood zone unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText("Low Risk")).toBeNull();
+    expect(screen.queryByText("None detected")).toBeNull();
+    rerender(<SiteRiskCard siteRisk={{
+      flood_zone: { zone: "AE", zone_subtype: "", risk_level: "high", description: "Mapped", in_sfha: true },
+      overall_risk: "high", wetlands: [], has_wetlands: false, risk_flags: [], data_sources: [],
+    }} />);
+    expect(screen.getByText("High Risk")).toBeInTheDocument();
+    expect(screen.getByText("AE")).toBeInTheDocument();
   });
 
   it("preserves a zero setback and never infers dimensions from area", () => {

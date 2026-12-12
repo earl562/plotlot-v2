@@ -120,7 +120,13 @@ function WarnIcon({ className }: { className?: string }) {
 // ---------------------------------------------------------------------------
 
 export default function SiteRiskCard({ siteRisk }: SiteRiskCardProps) {
-  const overallColors = riskColors(siteRisk.overall_risk);
+  // Older responses synthesize a bare X zone for an empty FEMA feature set.
+  const flood = siteRisk.flood_zone;
+  const ambiguous = !flood?.zone?.trim() || (flood.zone === "X" && !flood.zone_subtype?.trim() &&
+    flood.risk_level === "minimal" && !flood.in_sfha);
+  const overall = ambiguous && ["low", "minimal"].includes(siteRisk.overall_risk)
+    ? "unknown" : siteRisk.overall_risk;
+  const overallColors = riskColors(overall);
 
   return (
     <motion.div
@@ -142,8 +148,8 @@ export default function SiteRiskCard({ siteRisk }: SiteRiskCardProps) {
           </div>
         </div>
         <RiskBadge
-          level={siteRisk.overall_risk}
-          label={`${siteRisk.overall_risk.charAt(0).toUpperCase() + siteRisk.overall_risk.slice(1)} Risk`}
+          level={overall}
+          label={`${overall.charAt(0).toUpperCase() + overall.slice(1)} Risk`}
         />
       </div>
 
@@ -154,7 +160,12 @@ export default function SiteRiskCard({ siteRisk }: SiteRiskCardProps) {
         animate="visible"
         className="space-y-3"
       >
-        {siteRisk.flood_zone && (
+        {ambiguous && (
+          <p className="rounded-lg bg-[var(--bg-subtle)] p-3 text-sm text-[var(--text-secondary)]">
+            {flood?.zone ? "Flood zone unconfirmed." : "Flood zone unavailable."} Verify the parcel on the current FEMA map.
+          </p>
+        )}
+        {!ambiguous && siteRisk.flood_zone && (
           <motion.div
             variants={staggerItem}
             className={`rounded-lg border-l-4 bg-[var(--bg-subtle)] p-3 ${riskColors(siteRisk.flood_zone.risk_level).border}`}
@@ -188,7 +199,7 @@ export default function SiteRiskCard({ siteRisk }: SiteRiskCardProps) {
           className={`rounded-lg border-l-4 bg-[var(--bg-subtle)] p-3 ${
             siteRisk.has_wetlands
               ? "border-l-amber-400"
-              : "border-l-emerald-400"
+              : "border-l-stone-400"
           }`}
         >
           <div className="mb-1 flex items-center justify-between gap-2">
@@ -196,8 +207,8 @@ export default function SiteRiskCard({ siteRisk }: SiteRiskCardProps) {
               NWI Wetlands
             </span>
             <RiskBadge
-              level={siteRisk.has_wetlands ? "moderate" : "minimal"}
-              label={siteRisk.has_wetlands ? "Detected" : "None detected"}
+              level={siteRisk.has_wetlands ? "moderate" : "unknown"}
+              label={siteRisk.has_wetlands ? "Detected" : "Unconfirmed"}
             />
           </div>
           {siteRisk.has_wetlands ? (
@@ -211,7 +222,7 @@ export default function SiteRiskCard({ siteRisk }: SiteRiskCardProps) {
             </ul>
           ) : (
             <p className="text-xs text-[var(--text-muted)]">
-              No wetlands found within ~100m of parcel
+              No wetland records were returned. Check the inventory and confirm site conditions.
             </p>
           )}
         </motion.div>
