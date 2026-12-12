@@ -173,14 +173,16 @@ function buildContextFromReport(report: ZoningReportData): Record<string, string
 
 export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
   const issue = parcelIssue(report);
-  if (issue) return <p className="text-sm text-[var(--text-muted)]">{issue}</p>;
   const safeReport = reportForExport(report);
   return (
     <>
-      {report.pro_forma && !safeReport.pro_forma && (
+      {issue && (
+        <p className="mb-2 text-sm text-[var(--text-secondary)]">Preview only. Verify the parcel before downloading. Preview uses the entered address and manual terms.</p>
+      )}
+      {!issue && report.pro_forma && !safeReport.pro_forma && (
         <p className="mb-2 text-xs text-[var(--text-muted)]">The model does not support a firm offer. The calculated price has been left out of document inputs.</p>
       )}
-      <DocumentForm key={[report.county, report.property_record?.folio, safeReport.pro_forma?.max_land_price].join("|")} report={safeReport} />
+      <DocumentForm key={[report.address, report.county, report.property_record?.folio, issue, safeReport.pro_forma?.max_land_price].join("|")} report={safeReport} />
     </>
   );
 }
@@ -207,6 +209,7 @@ function DocumentForm({ report }: DocumentGeneratorProps) {
   const [pursuitDays, setPursuitDays] = useState("365");
   const [extensionDays, setExtensionDays] = useState("180");
 
+  const previewOnly = !!parcelIssue(report);
   const selectedDocType = DOCUMENT_TYPES.find((d) => d.value === documentType);
   const needsPartyInfo = documentType === "psa" || documentType === "loi";
   const supportsGoogleSheets = documentType === "proforma_spreadsheet";
@@ -214,10 +217,16 @@ function DocumentForm({ report }: DocumentGeneratorProps) {
   const showEntitlement = needsPartyInfo && dealType === "land_deal";
 
   function composeContext(): Record<string, string | number | boolean> {
-    const ctx: Record<string, string | number | boolean> = buildContextFromReport(report);
+    const ctx: Record<string, string | number | boolean> = previewOnly
+      ? { property_address: report.address }
+      : buildContextFromReport(report);
     if (buyerName) ctx.buyer_name = buyerName;
     if (sellerName) ctx.seller_name = sellerName;
-    if (purchasePrice) ctx.purchase_price = parseFloat(purchasePrice);
+    if (purchasePrice && needsPartyInfo) {
+      const price = Number(purchasePrice);
+      if (!Number.isFinite(price) || price < 0) throw new Error("Enter a valid purchase price.");
+      ctx.purchase_price = price;
+    }
     if (showEntitlement && entitlementContingency) {
       ctx.entitlement_contingency = true;
       if (upzoningVehicle) ctx.upzoning_vehicle = upzoningVehicle;
@@ -237,6 +246,7 @@ function DocumentForm({ report }: DocumentGeneratorProps) {
   }
 
   async function handleGenerate() {
+    if (previewOnly) return;
     setGenerating(true);
     setError(null);
     setGeneratedSheet(null);
@@ -302,7 +312,7 @@ function DocumentForm({ report }: DocumentGeneratorProps) {
         Generate Documents
       </h3>
 
-      <DealContextStrip dealType={dealType} report={report} />
+      {!previewOnly && <DealContextStrip dealType={dealType} report={report} />}
 
       <div className="grid gap-4 sm:grid-cols-2">
         {/* Document type */}
@@ -564,7 +574,7 @@ function DocumentForm({ report }: DocumentGeneratorProps) {
         <button
           type="button"
           onClick={handleGenerate}
-          disabled={generating}
+          disabled={generating || previewOnly}
           className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
         >
           {generating

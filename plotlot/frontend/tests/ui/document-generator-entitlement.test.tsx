@@ -65,6 +65,10 @@ describe("DocumentGenerator — entitlement / rezoning contingency", () => {
     };
     expect(arg.document_type).toBe("psa");
     expect(arg.context.entitlement_contingency).toBe(true);
+    expect(arg.context.property_address).toBe(report.address);
+    expect(arg.context).not.toHaveProperty("max_units");
+    expect(arg.context).not.toHaveProperty("max_land_price");
+    expect(screen.getByRole("button", { name: /download/i })).toBeDisabled();
     expect(arg.context.upzoning_vehicle).toBe("Special Use Permit");
     expect(arg.context.entitlement_close_days).toBe(365);
     expect(arg.context.entitlement_extension_days).toBe(180);

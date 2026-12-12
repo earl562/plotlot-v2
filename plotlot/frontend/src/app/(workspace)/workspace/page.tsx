@@ -129,7 +129,9 @@ export default function Home() {
   const [currentReport, setCurrentReport] = useState<ZoningReportData | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   // Lookup mode: direct address analysis
-  const [docCanvasOpen, setDocCanvasOpen] = useState(false);
+  const [documentMessageId, setDocumentMessageId] = useState<string | null>(null);
+  const documentReport = documentMessageId ? messages.find((m) => m.id === documentMessageId)?.report : null;
+  const docCanvasOpen = !!documentReport;
   const [contextualSuggestions, setContextualSuggestions] = useState<string[]>([]);
   const [inputError, setInputError] = useState<string | null>(null);
   const [localSessionId, setLocalSessionId] = useState<string | null>(null);
@@ -347,6 +349,7 @@ export default function Home() {
       } else {
         setCurrentReport(null);
       }
+      setDocumentMessageId(null);
       setMessages(restored);
       setLocalSessionId(id);
       localSessionIdRef.current = id;
@@ -930,7 +933,7 @@ export default function Home() {
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setDocCanvasOpen(true)}
+                      onClick={() => setDocumentMessageId(msg.id)}
                       className="min-h-[44px] rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-400 dark:hover:bg-amber-950/50 sm:min-h-0 sm:py-1.5"
                     >
                       Generate Documents
@@ -1324,11 +1327,12 @@ export default function Home() {
       </div>
 
       {/* Document Canvas modal */}
-      {currentReport && (
+      {documentReport && (
         <DocumentCanvas
-          report={currentReport}
+          key={documentMessageId}
+          report={documentReport}
           isOpen={docCanvasOpen}
-          onClose={() => setDocCanvasOpen(false)}
+          onClose={() => setDocumentMessageId(null)}
         />
       )}
     </div>

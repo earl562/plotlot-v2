@@ -167,7 +167,7 @@ export default function ZoningReport({ report }: ZoningReportProps) {
             <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.168 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
           </svg>
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            {report.confidence} confidence — verify with local zoning office
+            {report.confidence_warning || `${report.confidence} confidence — verify with local zoning office`}
           </span>
         </div>
       )}

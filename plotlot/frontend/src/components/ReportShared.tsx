@@ -13,7 +13,7 @@ export function ParcelEvidence({ report }: { report: ZoningReportData }) {
   const issue = parcelIssue(report);
   const verification = report.extraction_verification;
   const warnings = Array.from(new Set([
-    issue, report.confidence_warning, ...(report.warnings ?? []), ...(verification?.warnings ?? []),
+    issue, ...(report.warnings ?? []), ...(verification?.warnings ?? []),
   ].filter(Boolean)));
   const count = report.source_refs?.length || report.sources?.length || 0;
   const verified = verification?.fields?.filter((field) =>
