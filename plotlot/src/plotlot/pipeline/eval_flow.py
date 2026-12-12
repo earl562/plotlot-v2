@@ -23,7 +23,8 @@ GOLDEN_DATA_PATH = (
 # Minimum acceptable metric values — below these, the eval fails
 DEFAULT_THRESHOLDS = {
     "report_completeness/mean": 0.7,
-    "numeric_extraction_accuracy/mean": 0.7,
+    "numeric_extraction_accuracy/mean": 1.0,
+    "setback_accuracy/mean": 1.0,
     "municipality_match/mean": 1.0,
     "zoning_district_match/mean": 1.0,
     "max_units_match/mean": 1.0,
@@ -65,6 +66,28 @@ def run_scorers(golden_data: list[dict]) -> dict:
     return metrics
 
 
+def compare_parameters(outputs: dict, expected: dict, tolerance: float) -> dict[str, str]:
+    """Compare labeled dimensions once for the release gate and MLflow reports."""
+    actual = outputs.get("numeric_params")
+    results: dict[str, str] = {}
+    for name, target in expected.items():
+        value = actual.get(name) if isinstance(actual, dict) else None
+        if value is None:
+            results[name] = "MISSING"
+        elif (
+            not all(
+                type(n) in (float, int) and math.isfinite(n) for n in (target, value, tolerance)
+            )
+            or tolerance < 0
+        ):
+            results[name] = "INVALID"
+        elif abs(value - target) > abs(target) * tolerance:
+            results[name] = f"MISMATCH (expected {target}, got {value})"
+        else:
+            results[name] = "OK"
+    return results
+
+
 def check_cases(data: list[dict]) -> bool:
     """Reject critical mismatches even when aggregate scores look healthy."""
     if not data:
@@ -88,6 +111,16 @@ def check_cases(data: list[dict]) -> bool:
         if not isinstance(actual, dict) or not expected.get("county"):
             logger.error("%s: missing report or expected jurisdiction", address)
             return False
+        params = expected.get("numeric_params", {})
+        if not isinstance(params, dict):
+            logger.error("%s: invalid numeric expectations", address)
+            return False
+        for field, result in compare_parameters(
+            actual, params, expected.get("numeric_tolerance", 0.1)
+        ).items():
+            if result != "OK":
+                logger.error("%s: %s %s", address, field, result)
+                passed = False
         for key in (
             "county",
             "municipality",
@@ -163,17 +196,14 @@ def eval_quality_check(
     Returns:
         True if all thresholds pass, False otherwise.
     """
-    import mlflow
-
-    from plotlot.config import settings
-    from plotlot.observability.prompts import list_prompts, log_prompt_to_run
-
-    mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
-    mlflow.set_experiment(settings.mlflow_experiment_name)
-
     golden_data = load_golden_data()
     if not check_cases(golden_data):
         return False
+
+    import mlflow
+
+    from plotlot.observability.prompts import list_prompts, log_prompt_to_run
+
     metrics = run_scorers(golden_data)
     passed = check_thresholds(metrics, thresholds)
 

@@ -10,60 +10,42 @@ Run:
 import mlflow.genai
 import pytest
 
+from plotlot.pipeline.eval_flow import check_cases, check_thresholds
+
 
 @pytest.mark.eval
 class TestOfflineEval:
     """Evaluate pre-recorded outputs against golden expectations."""
 
     def test_golden_dataset(self, golden_data, all_scorers):
-        """All scorers should produce positive results on verified outputs."""
-        result = mlflow.genai.evaluate(data=golden_data, scorers=all_scorers)
+        """Release requirements apply to each case and to the aggregate metrics."""
+        assert check_cases(golden_data)
+        reports = [row for row in golden_data if not row["expectations"].get("expect_error")]
+        result = mlflow.genai.evaluate(data=reports, scorers=all_scorers)
+        assert result.result_df is not None
+        assert len(result.result_df) == len(reports)
+        assert check_thresholds(result.metrics)
 
-        # Every scorer should have a metric entry
-        assert result.metrics is not None
-        assert len(result.metrics) > 0
+    def test_unlabeled_reports_cannot_raise_dimensional_accuracy(self, golden_data, all_scorers):
+        """Deleting one of three setbacks should count as one failure among three."""
+        from copy import deepcopy
 
-        # Check that all boolean scorers passed (mean > 0 means at least some passed)
-        for scorer_name in [
-            "zoning_district_match",
-            "municipality_match",
-            "max_units_match",
-            "governing_constraint_match",
-            "confidence_acceptable",
-        ]:
-            key = f"{scorer_name}/mean"
-            assert key in result.metrics, f"Missing metric: {key}"
-            assert result.metrics[key] > 0, (
-                f"{scorer_name} scored 0 — golden outputs should match expectations"
+        case = deepcopy(
+            next(
+                row
+                for row in golden_data
+                if "setback_front_ft" in row["expectations"].get("numeric_params", {})
             )
-
-        # Numeric extraction accuracy should be high for golden data
-        accuracy_key = "numeric_extraction_accuracy/mean"
-        assert accuracy_key in result.metrics
-        assert result.metrics[accuracy_key] >= 0.8, (
-            f"Numeric accuracy {result.metrics[accuracy_key]:.2f} < 0.8 on golden data"
         )
-
-        # Report completeness — verified cases are 1.0, Zillow discovery cases
-        # are ~0.71 (missing zoning_district + has_allowed_uses), boundary cases
-        # have null outputs. Aggregate mean reflects the mix.
-        completeness_key = "report_completeness/mean"
-        assert completeness_key in result.metrics
-        assert result.metrics[completeness_key] >= 0.7, (
-            f"Report completeness {result.metrics[completeness_key]:.2f} < 0.7 on golden data"
+        del case["outputs"]["numeric_params"]["setback_front_ft"]
+        unlabeled = next(
+            row
+            for row in golden_data
+            if row["outputs"] and not row["expectations"].get("numeric_params")
         )
-
-    def test_per_sample_results(self, golden_data, all_scorers):
-        """Each golden sample should pass all boolean scorers individually."""
-        result = mlflow.genai.evaluate(data=golden_data, scorers=all_scorers)
-
-        # MLflow 3.x: use result_df for per-sample results (tables attr may be None)
-        if hasattr(result, "result_df") and result.result_df is not None:
-            assert len(result.result_df) == len(golden_data)
-        elif hasattr(result, "tables") and result.tables:
-            eval_table = result.tables.get("eval_results")
-            if eval_table is not None:
-                assert len(eval_table) == len(golden_data)
+        result = mlflow.genai.evaluate(data=[case, unlabeled], scorers=all_scorers)
+        assert result.metrics["setback_accuracy/mean"] == pytest.approx(2 / 3)
+        assert not check_cases([case, unlabeled])
 
     def test_miami_gardens_strict(self, golden_data, all_scorers):
         """Miami Gardens R-1 sample has 10% tolerance — all 10 params should match."""

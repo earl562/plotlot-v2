@@ -90,8 +90,10 @@ jobs:
           docker exec -i "${{ job.services.postgres.id }}" psql -X -v ON_ERROR_STOP=1 -U plotlot -d plotlot \
             < tests/storage/parcel_reference.sql
       - run: uv run python -m pytest tests/unit/ -v --tb=short
-      - name: Check offline parcel scores on recorded cases
-        run: uv run python -m pytest tests/eval/test_eval_scorers.py tests/eval/test_eval_offline.py -q --tb=short
+      - name: Check recorded cases and ordinance grounding
+        run: |
+          uv run python -m pytest tests/eval/test_eval_scorers.py tests/eval/test_eval_offline.py \
+            tests/eval/test_extraction_grounding.py tests/eval/test_agentic_land_use_goldset.py -q --tb=short
 
       - name: Check recorded parcel decisions and required metrics
         env:

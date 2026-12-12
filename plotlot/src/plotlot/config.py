@@ -39,30 +39,8 @@ class Settings(BaseSettings):
         strips ALL query params (asyncpg doesn't accept libpq params like
         sslmode, channel_binding through the URL).  SSL is detected from
         sslmode=require and stored as database_require_ssl for the engine.
-
-        Also auto-derives MLflow tracking URI from DATABASE_URL when not
-        explicitly set — ensures MLflow persists to Neon PostgreSQL in
-        production instead of ephemeral sqlite on Render's /tmp.
         """
-        raw_url = self.database_url
-
-        # --- Derive MLflow URI from DATABASE_URL (before asyncpg rewrite) ---
-        # Only auto-derive when MLFLOW_TRACKING_URI was NOT explicitly set.
-        # Check the environment directly; the default is sqlite:///mlruns/mlflow.db.
-        import os
-
-        _mlflow_explicitly_set = "MLFLOW_TRACKING_URI" in os.environ
-        if not _mlflow_explicitly_set and self.mlflow_tracking_uri == "sqlite:///mlruns/mlflow.db":
-            mlflow_url = raw_url
-            if mlflow_url.startswith("postgres://"):
-                mlflow_url = mlflow_url.replace("postgres://", "postgresql://", 1)
-            elif "+asyncpg" in mlflow_url:
-                mlflow_url = mlflow_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-            # Keep query params intact (sslmode=require) — psycopg2 handles them
-            self.mlflow_tracking_uri = mlflow_url
-
-        # --- Rewrite for asyncpg ---
-        url = raw_url
+        url = self.database_url
         if url.startswith("postgres://"):
             url = url.replace("postgres://", "postgresql+asyncpg://", 1)
         elif url.startswith("postgresql://") and "+asyncpg" not in url:
@@ -254,9 +232,9 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     google_refresh_token: str = ""
 
-    # MLflow — uses MLFLOW_TRACKING_URI env var in production (Neon PostgreSQL),
-    # falls back to local SQLite for development.
-    mlflow_tracking_uri: str = "sqlite:///mlruns/mlflow.db"
+    # MLflow and PlotLot own separate Alembic histories. Use a dedicated
+    # tracking service or database in production via MLFLOW_TRACKING_URI.
+    mlflow_tracking_uri: str = "sqlite:///mlflow.db"
     mlflow_experiment_name: str = "plotlot-rag"
 
     # GCP / Firestore

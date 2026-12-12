@@ -32,8 +32,14 @@ jobs:
           python-version: "3.12"
           cache-dependency-glob: plotlot/uv.lock
       - run: uv sync --frozen --extra dev --extra eval
-      - run: uv run python -m pytest tests/eval/test_eval_scorers.py -v --tb=short
-      - run: uv run python -m pytest tests/eval/test_eval_offline.py -v --tb=short
+      - name: Check recorded cases and ordinance grounding
+        run: |
+          uv run python -m pytest tests/eval/test_eval_scorers.py tests/eval/test_eval_offline.py \
+            tests/eval/test_extraction_grounding.py tests/eval/test_agentic_land_use_goldset.py -q --tb=short
+      - name: Check recorded parcel decisions and required metrics
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///plotlot-ci-eval.db
+        run: uv run python scripts/ci_eval_gate.py --tag "ci-${{ github.sha }}"
 
   live-provider-checks:
     name: Live Provider Checks

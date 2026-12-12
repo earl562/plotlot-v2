@@ -88,7 +88,7 @@ async def lifespan(app: FastAPI):
 
     # Initialize MLflow tracing
     if configure_mlflow(settings.mlflow_tracking_uri, settings.mlflow_experiment_name):
-        logger.info("MLflow tracing enabled: %s", settings.mlflow_tracking_uri)
+        logger.info("MLflow tracing enabled")
     else:
         logger.warning("MLflow tracing unavailable — API will start in degraded mode")
         _runtime_health["startup_mode"] = "degraded"
