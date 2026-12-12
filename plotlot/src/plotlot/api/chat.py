@@ -1634,8 +1634,12 @@ def _build_active_analysis_context(payload: dict) -> str:
                 f"(source: {val.get('adv_source', 'n/a')}){adv_note} — this is per unit, "
                 "do NOT divide by the unit count"
             )
-        if val.get("max_land_price_residual") is not None:
+        if val.get("residual_issue"):
+            lines.append(f"Residual withheld. {val['residual_issue']}")
+        elif val.get("max_land_price_residual") is not None:
             lines.append(f"Max land price (residual): ${val['max_land_price_residual']:,.0f}")
+            if val.get("offer_is_provisional"):
+                lines.append("Provisional estimate. Verify the inputs before quoting an offer.")
         rng = val.get("land_value_range")
         if rng and rng[1]:  # only when comps gave a real range (else it's $0–$0)
             lines.append(f"Land value range: ${rng[0]:,.0f}–${rng[1]:,.0f}")
@@ -2440,14 +2444,17 @@ def _format_grounded_analysis(report) -> dict:
     if pr and pr.owner:
         out["owner"] = pr.owner
 
+    from plotlot.pipeline.decision_evidence import assess_decision
+
+    evidence = assess_decision(report)
     density = report.density_analysis
     ev = report.extraction_verification
     if density is not None:
         # A count built on an unconfirmed (geometry) lot area cannot be firm even
         # when the ordinance rule itself verified — the INPUT is unverified.
-        provisional = bool(ev and ev.offer_is_provisional) or lot_unconfirmed
+        provisional = not evidence.yield_verified
         out["by_right"] = {
-            "max_units": density.max_units,
+            "max_units": evidence.units,
             "governing_constraint": density.governing_constraint,
             "confidence": density.confidence,
             "verification": "provisional" if provisional else "verified",
@@ -2486,7 +2493,9 @@ def _format_grounded_analysis(report) -> dict:
         valuation["adv_source"] = comps.adv_source or "regional_default"
         valuation["comp_confidence"] = round(comps.confidence, 2)
     if pf is not None:
-        valuation["max_land_price_residual"] = _round(pf.max_land_price)
+        valuation["max_land_price_residual"] = _round(evidence.residual, 2)
+        valuation["offer_is_provisional"] = evidence.provisional
+        valuation["residual_issue"] = evidence.residual_issue
         valuation["gross_development_value"] = _round(pf.gross_development_value)
         valuation["impact_fees_per_unit"] = _round(pf.impact_fees_per_unit)
         # If a real itemized fee schedule is registered for this jurisdiction, emit
@@ -2542,12 +2551,16 @@ def _format_grounded_analysis(report) -> dict:
                 "development value (GDV). ADV is PER UNIT — never divide it by the "
                 "unit count."
             )
-        valuation["adv_source"] = pf.adv_source or valuation.get("adv_source", "")
-        if valuation["adv_source"] != "comps":
+        valuation["adv_source"] = evidence.basis
+        if evidence.basis == "regional_default":
             valuation["adv_basis"] = (
                 "regional market default — no local sold-unit comps were found; "
                 "treat exit value and residual as estimates, not appraised"
             )
+        elif evidence.basis == "override":
+            valuation["adv_basis"] = "User-supplied sale price. Verify against finished-unit sales."
+        elif evidence.basis == "unconfirmed":
+            valuation["adv_basis"] = "Finished-unit sales have not been confirmed."
         valuation["market"] = pf.market
     out["valuation"] = valuation or None
 
@@ -2555,7 +2568,7 @@ def _format_grounded_analysis(report) -> dict:
     # ("what if construction +20% / exit -10%?") are answered from the grid instead
     # of the narrator freelancing invented cost ranges.
     sens = report.sensitivity
-    if sens is not None and sens.grid:
+    if sens is not None and sens.grid and evidence.residual is not None:
         out["sensitivity"] = _format_sensitivity(sens)
 
     ent = report.entitlement

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from plotlot.core.types import (
+    ComparableSale,
     CompAnalysis,
     DensityAnalysis,
     ExtractionVerification,
@@ -51,6 +52,7 @@ def _report(
         zoning_description="Neighborhood 1",
         property_record=PropertyRecord(
             address=address,
+            folio="TEST-1",
             municipality="Charlotte",
             county="Mecklenburg",
             owner="Example Owner LLC",
@@ -69,6 +71,7 @@ def _report(
             offer_is_provisional=provisional,
         ),
         comp_analysis=CompAnalysis(
+            unit_comparables=[ComparableSale(sale_price=650_000)],
             estimated_land_value=500_000,
             estimated_land_value_low=450_000,
             estimated_land_value_high=550_000,
@@ -76,7 +79,9 @@ def _report(
             adv_source="comps",
         ),
         pro_forma=LandProForma(
-            gross_development_value=2_600_000,
+            gross_development_value=650_000 * max_units,
+            hard_costs=630_000 * max_units - max_land_price,
+            impact_fees=20_000 * max_units,
             max_land_price=max_land_price,
             impact_fees_per_unit=20_000,
             adv_per_unit=650_000,

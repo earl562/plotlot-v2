@@ -19,11 +19,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 
 from plotlot.core.types import SiteRisk, ZoningReport
+from plotlot.pipeline.decision_evidence import assess_decision, county_key
 
 logger = logging.getLogger(__name__)
 
@@ -78,46 +78,14 @@ class BatchScreeningResult:
     qualified_count: int = 0
 
 
-def _norm_county(county: str) -> str:
-    c = (county or "").strip().lower()
-    return c[: -len(" county")].strip() if c.endswith(" county") else c
-
-
 def evaluate_buy_box(report: ZoningReport, buy_box: BuyBox) -> ScreeningResult:
     """Evaluate one analyzed report against the buy box (pure, deterministic)."""
     prop = report.property_record
-    density = report.density_analysis
-    pf = report.pro_forma
-    ver = report.extraction_verification
-
+    evidence = assess_decision(report)
     lot_sqft = prop.lot_size_sqft if prop else 0.0
-    max_units = (
-        density.max_units
-        if density
-        and density.governing_constraint not in {"insufficient_data", "no_lot_data"}
-        and density.max_gla_sqft is None
-        else None
-    )
-    verified = bool(
-        max_units is not None
-        and density
-        and report.zoning_district
-        and prop
-        and (
-            density.origin == "local_authority"
-            or (ver and ver.overall == "verified" and not ver.offer_is_provisional)
-        )
-    )
-    max_land_price = pf.max_land_price if pf and pf.max_units == max_units else None
-    if max_land_price is not None and (
-        not math.isfinite(max_land_price)
-        or not max_units
-        or pf is None
-        or pf.adv_source == "comps_land_value"
-    ):
-        max_land_price = None
-    basis = (pf.adv_source or "unspecified") if pf and max_land_price is not None else "unavailable"
-    provisional = not verified or basis != "comps"
+    max_units = evidence.units
+    verified = evidence.yield_verified
+    max_land_price = evidence.residual
     flood = report.site_risk.flood_zone if report.site_risk else None
     flood_risk = flood.risk_level if flood else "unknown"
     if flood and flood.in_sfha:
@@ -132,15 +100,15 @@ def evaluate_buy_box(report: ZoningReport, buy_box: BuyBox) -> ScreeningResult:
         county=report.county,
         state=report.state,
         lot_size_sqft=lot_sqft,
-        offer_is_provisional=provisional,
+        offer_is_provisional=evidence.provisional,
         flood_risk=flood_risk,
         yield_verified=verified,
-        residual_basis=basis,
+        residual_basis=evidence.basis,
     )
 
     reasons: list[str] = []
-    if prop is None:
-        reasons.append("No parcel record resolved. Verify the address and parcel before screening.")
+    if evidence.parcel_issue:
+        reasons.append(evidence.parcel_issue)
 
     if buy_box.states:
         wanted = {s.strip().upper() for s in buy_box.states}
@@ -148,8 +116,8 @@ def evaluate_buy_box(report: ZoningReport, buy_box: BuyBox) -> ScreeningResult:
             reasons.append(f"State {report.state or '?'} not in target {sorted(wanted)}")
 
     if buy_box.counties:
-        wanted_c = {_norm_county(c) for c in buy_box.counties}
-        if _norm_county(report.county) not in wanted_c:
+        wanted_c = {county_key(c) for c in buy_box.counties}
+        if county_key(report.county) not in wanted_c:
             reasons.append(f"County {report.county or '?'} not in target list")
 
     if buy_box.zoning_prefixes:
@@ -172,7 +140,7 @@ def evaluate_buy_box(report: ZoningReport, buy_box: BuyBox) -> ScreeningResult:
 
     if buy_box.min_residual is not None:
         if max_land_price is None:
-            reasons.append("Residual unavailable: qualifying exit evidence is required")
+            reasons.append(f"Residual unavailable: {evidence.residual_issue}")
         elif max_land_price < buy_box.min_residual:
             reasons.append(
                 f"Residual ${max_land_price:,.0f} below min ${buy_box.min_residual:,.0f}"

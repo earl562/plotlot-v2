@@ -52,19 +52,21 @@ export function residualModel(report: ZoningReportData) {
   // Reconcile the API response before using its residual anywhere in this report.
   const residual = gdv - pf.hard_costs - pf.soft_costs - fees - pf.builder_margin;
   if (Math.abs(gdv - pf.max_units * pf.adv_per_unit) > 0.01 ||
+      (pf.impact_fees_per_unit != null && (!Number.isFinite(pf.impact_fees_per_unit) ||
+        pf.impact_fees_per_unit < 0 || Math.abs(fees - pf.max_units * pf.impact_fees_per_unit) > 0.01)) ||
       Math.abs(residual - pf.max_land_price) > 0.01) {
     return unavailable("The development values and costs do not reconcile. Refresh the analysis before pricing.");
   }
 
   const compBacked = pf.adv_source === "comps" && report.comp_analysis?.adv_per_unit === pf.adv_per_unit &&
-    report.comp_analysis.comparables?.some((sale) => Number.isFinite(sale.sale_price) && sale.sale_price > 0);
+    report.comp_analysis.unit_comparables?.some((sale) => Number.isFinite(sale.sale_price) && sale.sale_price > 0);
   const basis = compBacked ? "Comparable sales" : pf.adv_source === "regional_default" ? "Regional estimate"
     : pf.adv_source === "override" ? "Entered estimate" : "Unconfirmed sale value";
   const verifiedYield = density.origin === "local_authority" || report.extraction_verification?.overall === "verified";
   // Local crosswalks can explain a different assessor code. Require confirmation before export.
   const assessorCode = report.property_record?.zoning_code?.trim().toLowerCase();
   const districtDiffers = !!assessorCode && assessorCode !== report.zoning_district.trim().toLowerCase();
-  const provisional = !compBacked || !verifiedYield || districtDiffers || !!report.extraction_verification?.offer_is_provisional ||
+  const provisional = report.property_record?.lot_size_source === "geometry" || !compBacked || !verifiedYield || districtDiffers || !!report.extraction_verification?.offer_is_provisional ||
     report.confidence === "low" || !!report.warnings?.length || !!report.extraction_verification?.warnings?.length;
   return { available: true as const, pf, fees, basis, provisional, targetMargin: 100 * pf.builder_margin / gdv };
 }

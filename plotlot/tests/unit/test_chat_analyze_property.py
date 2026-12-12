@@ -27,6 +27,7 @@ from plotlot.api.chat import (
 )
 from plotlot.core.types import (
     CoastalHeightOverlay,
+    ComparableSale,
     CompAnalysis,
     DensityAnalysis,
     DensityUplift,
@@ -73,6 +74,8 @@ def _hueneme_report(*, provisional: bool = False) -> ZoningReport:
         zoning_description="Residential Multiple-Unit",
         property_record=PropertyRecord(
             zoning_code="RM-3-7",
+            county="San Diego",
+            folio="TEST-1",
             lot_size_sqft=6470.61,
             lat=32.75,
             lng=-117.21,
@@ -102,6 +105,7 @@ def _hueneme_report(*, provisional: bool = False) -> ZoningReport:
             offer_is_provisional=provisional,
         ),
         comp_analysis=CompAnalysis(
+            unit_comparables=[ComparableSale(sale_price=420_000)],
             estimated_land_value=1_200_000.0,
             estimated_land_value_low=1_000_000.0,
             estimated_land_value_high=1_400_000.0,
@@ -112,6 +116,10 @@ def _hueneme_report(*, provisional: bool = False) -> ZoningReport:
         pro_forma=LandProForma(
             max_land_price=980_000.0,
             gross_development_value=2_520_000.0,
+            impact_fees=108_000,
+            hard_costs=1_000_000,
+            soft_costs=180_000,
+            builder_margin=252_000,
             impact_fees_per_unit=18_000.0,
             construction_cost_psf=275.0,
             adv_per_unit=420_000.0,

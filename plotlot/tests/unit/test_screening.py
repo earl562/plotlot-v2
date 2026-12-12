@@ -36,11 +36,18 @@ def _report(
         county=county,
         state=state,
         zoning_district=zoning,
-        property_record=PropertyRecord(lot_size_sqft=lot_sqft),
+        property_record=PropertyRecord(folio="TEST-1", county=county, lot_size_sqft=lot_sqft),
         density_analysis=DensityAnalysis(
             max_units=max_units, governing_constraint="density", constraints=[]
         ),
-        pro_forma=LandProForma(max_units=max_units, max_land_price=residual),
+        pro_forma=LandProForma(
+            max_units=max_units,
+            max_land_price=residual,
+            adv_per_unit=500_000,
+            gross_development_value=500_000 * max_units,
+            hard_costs=500_000 * max_units - residual,
+            adv_source="override",
+        ),
         extraction_verification=ExtractionVerification(offer_is_provisional=provisional),
         site_risk=SiteRisk(overall_risk=flood),
     )

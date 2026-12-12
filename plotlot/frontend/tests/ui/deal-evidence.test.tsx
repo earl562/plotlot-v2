@@ -16,7 +16,7 @@ function example() {
     },
     numeric_params: { setback_front_ft: 10, setback_side_ft: 0, setback_rear_ft: 5 },
     extraction_verification: { overall: "verified", offer_is_provisional: false },
-    comp_analysis: { adv_per_unit: 500000, comparables: [{ sale_price: 500000 }] },
+    comp_analysis: { adv_per_unit: 500000, comparables: [], unit_comparables: [{ sale_price: 500000 }] },
     pro_forma: {
       gross_development_value: 1000000, hard_costs: 500000, soft_costs: 100000,
       impact_fees: 40000, builder_margin: 200000, builder_margin_pct: 20, max_units: 2,
@@ -27,6 +27,17 @@ function example() {
 }
 
 describe("land deal evidence", () => {
+  it("uses finished-unit sales and keeps land-only comparisons out of offers", () => {
+    const report = example();
+    expect(residualModel(report)).toMatchObject({ available: true, provisional: false });
+    expect(reportForExport(report).pro_forma?.max_land_price).toBe(160000);
+    const comps = report.comp_analysis!;
+    comps.comparables = comps.unit_comparables!;
+    comps.unit_comparables = [];
+    expect(residualModel(report)).toMatchObject({ available: true, provisional: true });
+    expect(reportForExport(report).pro_forma).toBeNull();
+  });
+
   it("blocks a stale pro forma for an unresolved parcel even in an indexed city", () => {
     const report = example();
     report.property_record = null;

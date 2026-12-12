@@ -91,6 +91,7 @@ class PropertyRecordResponse(BaseModel):
     land_use_code: str = ""
     land_use_description: str = ""
     lot_size_sqft: float = 0.0
+    lot_size_source: str = ""
     lot_dimensions: str = ""
     bedrooms: int = 0
     bathrooms: float = 0.0

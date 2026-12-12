@@ -105,6 +105,7 @@ export interface PropertyRecordData {
   land_use_code: string;
   land_use_description: string;
   lot_size_sqft: number;
+  lot_size_source?: string;
   lot_dimensions: string;
   bedrooms: number;
   bathrooms: number;
@@ -138,6 +139,7 @@ export interface ComparableSaleData {
 
 export interface CompAnalysisData {
   comparables: ComparableSaleData[];
+  unit_comparables?: ComparableSaleData[];
   median_price_per_acre: number;
   estimated_land_value: number;
   adv_per_unit: number | null;
@@ -146,6 +148,7 @@ export interface CompAnalysisData {
 
 export interface LandProFormaData {
   impact_fees?: number;
+  impact_fees_per_unit?: number;
   adv_source?: string;
   gross_development_value: number;
   hard_costs: number;
