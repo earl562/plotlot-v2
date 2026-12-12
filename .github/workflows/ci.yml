@@ -85,6 +85,10 @@ jobs:
       - run: uv sync --frozen --extra dev --extra eval
       - name: Prepare the isolated test schema
         run: uv run alembic upgrade head
+      - name: Verify zoning standards, county mappings and ingestion resume
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -X -v ON_ERROR_STOP=1 -U plotlot -d plotlot \
+            < tests/storage/parcel_reference.sql
       - run: uv run python -m pytest tests/unit/ -v --tb=short
       - name: Check offline parcel scores on recorded cases
         run: uv run python -m pytest tests/eval/test_eval_scorers.py tests/eval/test_eval_offline.py -q --tb=short
