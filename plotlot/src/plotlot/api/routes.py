@@ -19,7 +19,8 @@ from plotlot.pipeline.lookup import lookup_address
 from plotlot.retrieval.geocode import geocode_address
 from plotlot.retrieval.property import lookup_property
 from plotlot.retrieval.search import hybrid_search
-from plotlot.pipeline.calculator import calculate_max_units, parse_lot_dimensions
+from plotlot.pipeline.lookup import apply_parcel_yield, parcel_municipality
+from plotlot.retrieval.zoning_crosswalk import crosswalk_zoning_code
 from plotlot.pipeline.lookup import _agentic_analysis, GENERIC_ZONING_QUERY, PIPELINE_VERSION
 from plotlot.observability.tracing import start_run, log_params, log_metrics, set_tag
 from plotlot.observability.prompts import log_prompt_to_run
@@ -167,7 +168,11 @@ async def analyze_stream(request: AnalyzeRequest):
 
             # Cache check — skip full pipeline for repeated addresses
             try:
-                cached = await get_cached_report(request.address, analysis_type="residential")
+                cached = (
+                    None
+                    if request.skip_steps
+                    else await get_cached_report(request.address, analysis_type="residential")
+                )
                 if cached:
                     logger.info("Cache HIT for %s", request.address)
                     yield _sse_event(
@@ -240,11 +245,9 @@ async def analyze_stream(request: AnalyzeRequest):
                     )
                     return
 
-            if prop_record and prop_record.municipality:
-                pa_muni = prop_record.municipality.strip().title()
-                if pa_muni and len(pa_muni) > 3 and pa_muni.lower() != municipality.lower():
-                    municipality = pa_muni
-                    geo["municipality"] = municipality
+            if prop_record:
+                municipality = parcel_municipality(municipality, county, prop_record.municipality)
+                geo["municipality"] = municipality
 
             property_status: dict = {
                 "step": "property",
@@ -255,7 +258,7 @@ async def analyze_stream(request: AnalyzeRequest):
             }
             if prop_record:
                 property_status["resolved_address"] = (
-                    f"{prop_record.address}, {prop_record.municipality}"
+                    f"{prop_record.address}, {municipality}"
                     if prop_record.address
                     else geo.get("formatted_address", request.address)
                 )
@@ -273,14 +276,22 @@ async def analyze_stream(request: AnalyzeRequest):
                     "message": "Searching zoning ordinances...",
                 },
             )
-            search_query = (
-                prop_record.zoning_code
-                if prop_record and prop_record.zoning_code
-                else GENERIC_ZONING_QUERY
+            crosswalk = crosswalk_zoning_code(
+                prop_record.zoning_code if prop_record else "",
+                state=state,
+                county=county,
+                municipality=municipality,
             )
+            search_query = crosswalk.search_code or GENERIC_ZONING_QUERY
             session = await get_session()
             try:
-                search_results = await hybrid_search(session, municipality, search_query, limit=15)
+                search_results = await hybrid_search(
+                    session,
+                    municipality,
+                    search_query,
+                    limit=15,
+                    zone_code_boost=crosswalk.search_code or None,
+                )
             finally:
                 await session.close()
 
@@ -309,7 +320,11 @@ async def analyze_stream(request: AnalyzeRequest):
                 session = await get_session()
                 try:
                     search_results = await hybrid_search(
-                        session, municipality, search_query, limit=15
+                        session,
+                        municipality,
+                        search_query,
+                        limit=15,
+                        zone_code_boost=crosswalk.search_code or None,
                     )
                 finally:
                     await session.close()
@@ -363,6 +378,7 @@ async def analyze_stream(request: AnalyzeRequest):
                 analysis_task = asyncio.create_task(
                     _agentic_analysis(
                         address=request.address,
+                        ordinance_code=crosswalk.search_code if crosswalk.matched else "",
                         geo=geo,
                         prop_record=prop_record,
                         search_results=search_results,
@@ -457,82 +473,38 @@ async def analyze_stream(request: AnalyzeRequest):
             )
 
             # Step 5: Density calculation
-            if "calculation" not in request.skip_steps and (
-                report.numeric_params
+            if (
+                "calculation" not in request.skip_steps
                 and report.property_record
                 and report.property_record.lot_size_sqft > 0
             ):
                 yield _sse_event(
-                    "status",
-                    {
-                        "step": "calculation",
-                        "message": "Computing max density...",
-                    },
+                    "status", {"step": "calculation", "message": "Checking parcel constraints..."}
                 )
-                lot_width, lot_depth = parse_lot_dimensions(
-                    report.property_record.lot_dimensions or "",
+                await apply_parcel_yield(
+                    report,
+                    municipality=municipality,
+                    county=county,
+                    state=state,
+                    ordinance_code=crosswalk.search_code,
+                    lat=lat,
+                    lng=lng,
+                    skip_overlay="coastal_overlay" in request.skip_steps,
                 )
-                from plotlot.pipeline.extraction_verify import is_field_verified
-
-                # Coastal height overlay (San Diego Prop D) — a 30 ft cap generally
-                # west of I-5 that limits stories and can pull units below base
-                # zoning. Deterministic point-in-polygon; only a *confirmed* hit
-                # feeds the cap into the calculator. Best-effort: a failure leaves
-                # the firm number intact and surfaces a verify-warning instead.
-                coastal_height_limit: float | None = None
-                if "coastal_overlay" not in request.skip_steps:
-                    try:
-                        from plotlot.pipeline.coastal_overlay import fetch_coastal_height_overlay
-
-                        c_lat = report.property_record.lat or lat
-                        c_lng = report.property_record.lng or lng
-                        if c_lat is not None and c_lng is not None:
-                            coastal = await asyncio.wait_for(
-                                fetch_coastal_height_overlay(
-                                    c_lat,
-                                    c_lng,
-                                    city=municipality,
-                                    county=county,
-                                    state=state,
-                                ),
-                                timeout=12,
-                            )
-                            if coastal.status != "not_applicable":
-                                report.coastal_overlay = coastal
-                            if coastal.applies and coastal.height_limit_ft:
-                                coastal_height_limit = coastal.height_limit_ft
-                                report.warnings.append(coastal.note)
-                            elif coastal.status == "unverified":
-                                report.warnings.append(coastal.note)
-                    except Exception as exc:  # noqa: BLE001 — non-blocking
-                        logger.warning("Coastal overlay step skipped: %s", exc)
-
-                report.density_analysis = calculate_max_units(
-                    lot_size_sqft=report.property_record.lot_size_sqft,
-                    params=report.numeric_params,
-                    lot_width_ft=lot_width,
-                    lot_depth_ft=lot_depth,
-                    density_verified=is_field_verified(
-                        report.extraction_verification, "max_density_units_per_acre"
-                    ),
-                    min_lot_area_verified=is_field_verified(
-                        report.extraction_verification, "min_lot_area_per_unit_sqft"
-                    ),
-                    height_limit_ft=coastal_height_limit,
-                )
-                calc_msg = (
-                    f"Max units: {report.density_analysis.max_units} "
-                    f"({report.density_analysis.governing_constraint})"
-                )
-                if coastal_height_limit:
-                    calc_msg += f" · Prop D {coastal_height_limit:g} ft coastal height cap applied"
+                density = report.density_analysis
+                if not density or density.governing_constraint in {
+                    "insufficient_data",
+                    "no_lot_data",
+                }:
+                    calc_msg = "Unit count unavailable. Verify the applicable district standards."
+                elif density.max_gla_sqft is not None:
+                    calc_msg = f"Max leasable area: {density.max_gla_sqft:,.0f} sq ft"
+                else:
+                    calc_msg = f"Max units: {density.max_units} ({density.governing_constraint})"
+                if report.coastal_overlay and report.coastal_overlay.applies:
+                    calc_msg += f" · Prop D {report.coastal_overlay.height_limit_ft} ft coastal height cap applied"
                 yield _sse_event(
-                    "status",
-                    {
-                        "step": "calculation",
-                        "message": calc_msg,
-                        "complete": True,
-                    },
+                    "status", {"step": "calculation", "message": calc_msg, "complete": True}
                 )
             elif "calculation" in request.skip_steps:
                 yield _sse_event(
@@ -785,7 +757,8 @@ async def analyze_stream(request: AnalyzeRequest):
 
             # Cache the result for future lookups
             try:
-                await cache_report(request.address, report_dict, analysis_type="residential")
+                if not request.skip_steps:
+                    await cache_report(request.address, report_dict, analysis_type="residential")
                 logger.info("Cached report for %s", request.address)
             except Exception as exc:
                 logger.warning("Cache write failed: %s", exc)

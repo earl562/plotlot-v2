@@ -1,5 +1,6 @@
 "use client";
 
+import { parcelIssue, reportForExport } from "@/lib/dealEvidence";
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Landmark } from "lucide-react";
@@ -157,6 +158,7 @@ function buildContextFromReport(report: ZoningReportData): Record<string, string
     ctx.hard_costs = report.pro_forma.hard_costs;
     ctx.soft_costs = report.pro_forma.soft_costs;
     ctx.builder_margin = report.pro_forma.builder_margin;
+    if (report.pro_forma.impact_fees != null) ctx.impact_fees = report.pro_forma.impact_fees;
     ctx.max_land_price = report.pro_forma.max_land_price;
     ctx.cost_per_door = report.pro_forma.cost_per_door;
     ctx.adv_per_unit = report.pro_forma.adv_per_unit;
@@ -170,6 +172,22 @@ function buildContextFromReport(report: ZoningReportData): Record<string, string
 }
 
 export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
+  const issue = parcelIssue(report);
+  const safeReport = reportForExport(report);
+  return (
+    <>
+      {issue && (
+        <p className="mb-2 text-sm text-[var(--text-secondary)]">Preview only. Verify the parcel before downloading. Preview uses the entered address and manual terms.</p>
+      )}
+      {!issue && report.pro_forma && !safeReport.pro_forma && (
+        <p className="mb-2 text-xs text-[var(--text-muted)]">The model does not support a firm offer. The calculated price has been left out of document inputs.</p>
+      )}
+      <DocumentForm key={[report.address, report.county, report.property_record?.folio, issue, safeReport.pro_forma?.max_land_price].join("|")} report={safeReport} />
+    </>
+  );
+}
+
+function DocumentForm({ report }: DocumentGeneratorProps) {
   const [documentType, setDocumentType] = useState("deal_summary");
   const [dealType, setDealType] = useState("land_deal");
   const [outputFormat, setOutputFormat] = useState("docx");
@@ -191,6 +209,7 @@ export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
   const [pursuitDays, setPursuitDays] = useState("365");
   const [extensionDays, setExtensionDays] = useState("180");
 
+  const previewOnly = !!parcelIssue(report);
   const selectedDocType = DOCUMENT_TYPES.find((d) => d.value === documentType);
   const needsPartyInfo = documentType === "psa" || documentType === "loi";
   const supportsGoogleSheets = documentType === "proforma_spreadsheet";
@@ -198,10 +217,16 @@ export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
   const showEntitlement = needsPartyInfo && dealType === "land_deal";
 
   function composeContext(): Record<string, string | number | boolean> {
-    const ctx: Record<string, string | number | boolean> = buildContextFromReport(report);
+    const ctx: Record<string, string | number | boolean> = previewOnly
+      ? { property_address: report.address }
+      : buildContextFromReport(report);
     if (buyerName) ctx.buyer_name = buyerName;
     if (sellerName) ctx.seller_name = sellerName;
-    if (purchasePrice) ctx.purchase_price = parseFloat(purchasePrice);
+    if (purchasePrice && needsPartyInfo) {
+      const price = Number(purchasePrice);
+      if (!Number.isFinite(price) || price < 0) throw new Error("Enter a valid purchase price.");
+      ctx.purchase_price = price;
+    }
     if (showEntitlement && entitlementContingency) {
       ctx.entitlement_contingency = true;
       if (upzoningVehicle) ctx.upzoning_vehicle = upzoningVehicle;
@@ -221,6 +246,7 @@ export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
   }
 
   async function handleGenerate() {
+    if (previewOnly) return;
     setGenerating(true);
     setError(null);
     setGeneratedSheet(null);
@@ -286,7 +312,7 @@ export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
         Generate Documents
       </h3>
 
-      <DealContextStrip dealType={dealType} report={report} />
+      {!previewOnly && <DealContextStrip dealType={dealType} report={report} />}
 
       <div className="grid gap-4 sm:grid-cols-2">
         {/* Document type */}
@@ -548,7 +574,7 @@ export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
         <button
           type="button"
           onClick={handleGenerate}
-          disabled={generating}
+          disabled={generating || previewOnly}
           className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
         >
           {generating

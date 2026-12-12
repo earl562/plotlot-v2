@@ -152,13 +152,8 @@ def calculate_max_units(
 
     ``params`` is the zoning input and may be either:
 
-    * a ``DistrictDimensionalStandard`` — the verified-fact source, a typed row
-      extracted from the ordinance's Schedule of District Regulations at
-      ingestion time. The resulting ``DensityAnalysis`` is labeled
-      ``origin="local_authority"`` (verified-fact grade, not LLM-extracted),
-      and its density / min-lot-area are treated as source-verified so the
-      verified-entitlement-governs logic activates. This is the seam (WIRE-1.1b)
-      where the typed verified-fact row replaces LLM extraction at query time.
+    * a ``DistrictDimensionalStandard`` — only a verified, cited row supports
+      local-authority provenance. Other rows are assumption-grade.
     * a ``NumericZoningParams`` — the legacy LLM-extracted path, the fallback
       when no typed standard is available for the parcel's district. The result
       is labeled ``origin="unknown"`` (assumption grade).
@@ -166,7 +161,7 @@ def calculate_max_units(
     ``density_verified`` / ``min_lot_area_verified`` let the caller pass source-
     verification status so a contradiction between the two density encodings is
     resolved in favor of the corroborated one. When a ``DistrictDimensionalStandard``
-    is supplied these flags are forced ``True`` (the typed row IS the authority).
+    is supplied these flags follow its verification status and citation.
     ``origin`` overrides the inferred provenance label — used by a caller that
     converted a typed standard via ``.to_numeric_zoning_params()`` itself to
     preserve the ``local_authority`` labeling without re-passing the standard.
@@ -179,21 +174,15 @@ def calculate_max_units(
     stories, and can lower the unit count below base zoning when the envelope
     governs.
     """
-    # Accept the typed verified-fact source directly: convert it to the
-    # calculator's input type and mark the result local_authority (WIRE-1.1b).
-    # A caller may either pass the standard here or convert it via
-    # .to_numeric_zoning_params() and pass ``origin="local_authority"``.
-    from_typed_standard = isinstance(params, DistrictDimensionalStandard)
     if isinstance(params, DistrictDimensionalStandard):
+        verified = params.is_verified_fact_source() and bool(params.source_section_id.strip())
+        density_verified = min_lot_area_verified = verified
+        if not verified:
+            origin = "unknown"
+        elif origin is None:
+            origin = "local_authority"
         params = params.to_numeric_zoning_params()
-        # The typed row is source-verified by construction; its density +
-        # min-lot-area are the authority, so the verified-entitlement-governs
-        # logic activates and a contradiction resolves in their favor.
-        density_verified = True
-        min_lot_area_verified = True
-    provenance = (
-        origin if origin is not None else ("local_authority" if from_typed_standard else "unknown")
-    )
+    provenance = origin or "unknown"
 
     if lot_size_sqft <= 0:
         return DensityAnalysis(

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { generateFloorPlan, FloorPlanInput } from "@/lib/floorplan-generator";
+import { generateFloorPlan } from "@/lib/floorplan-generator";
 import FloorPlanSVG from "./FloorPlanSVG";
 
 interface FloorPlanViewerProps {
@@ -28,7 +28,7 @@ export default function FloorPlanViewer(props: FloorPlanViewerProps) {
   } = props;
 
   const layout = useMemo(() => {
-    if (buildableWidthFt <= 0 || buildableDepthFt <= 0) return null;
+    if (buildableWidthFt <= 0 || buildableDepthFt <= 0 || maxUnits <= 0) return null;
     return generateFloorPlan({
       buildableWidthFt,
       buildableDepthFt,
@@ -36,9 +36,9 @@ export default function FloorPlanViewer(props: FloorPlanViewerProps) {
       maxStories: maxStories || 2,
       maxLotCoveragePct: maxLotCoveragePct || 100,
       far: far || 0,
-      maxUnits: maxUnits || 1,
+      maxUnits,
       minUnitSizeSqft: minUnitSizeSqft || 400,
-      parkingPerUnit: parkingPerUnit || 2,
+      parkingPerUnit,
       lotSizeSqft: lotSizeSqft || 0,
       propertyType: propertyType || "single_family",
     });

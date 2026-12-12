@@ -1,39 +1,46 @@
 "use client";
 
 import type { ZoningReportData, SourceRefData } from "@/lib/api";
+import { parcelIssue, residualModel } from "@/lib/dealEvidence";
 import { useState } from "react";
 import { useToast } from "./Toast";
 
 // ---------------------------------------------------------------------------
-// Coverage
+// Parcel evidence
 // ---------------------------------------------------------------------------
 
-export const WELL_INDEXED = new Set([
-  "miami gardens", "miami-dade county", "miami dade county",
-  "boca raton", "miramar", "fort lauderdale",
-]);
+export function ParcelEvidence({ report }: { report: ZoningReportData }) {
+  const issue = parcelIssue(report);
+  const verification = report.extraction_verification;
+  const warnings = Array.from(new Set([
+    issue, ...(report.warnings ?? []), ...(verification?.warnings ?? []),
+  ].filter(Boolean)));
+  const count = report.source_refs?.length || report.sources?.length || 0;
+  const verified = verification?.fields?.filter((field) =>
+    field.status === "verified" && field.citation && field.label
+  );
 
-export function getCoverageLevel(municipality: string | undefined): "full" | "partial" | "unknown" {
-  if (!municipality) return "unknown";
-  return WELL_INDEXED.has(municipality.toLowerCase()) ? "full" : "partial";
-}
-
-export function CoverageBadge({ municipality }: { municipality: string | undefined }) {
-  const level = getCoverageLevel(municipality);
-  if (level === "unknown") return null;
-  if (level === "full") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-        Full zoning coverage
-      </span>
-    );
-  }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400">
-      <span className="text-[10px] leading-none">◐</span>
-      Partial coverage — zoning data may be limited
-    </span>
+    <div className="space-y-2 text-xs text-[var(--text-secondary)]">
+      {!issue && (
+        <p>Parcel {report.property_record?.folio} · District {report.zoning_district} · {count ? count + (count === 1 ? " zoning source" : " zoning sources") : "Zoning sources needed"}</p>
+      )}
+      {warnings.length > 0 && (
+        <div role="status" className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          {warnings.map((warning) => <p key={warning}>{warning}</p>)}
+        </div>
+      )}
+      {!!verified?.length && (
+        <details>
+          <summary className="cursor-pointer font-medium">View verified zoning references</summary>
+          {verified.map((field) => (
+            <p key={field.field} className="mt-1">
+              <strong>{field.label}</strong> · {field.section} {field.citation}
+            </p>
+          ))}
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -178,29 +185,6 @@ export function UsesList({ title, uses, color }: {
 }
 
 // ---------------------------------------------------------------------------
-// Utilities
-// ---------------------------------------------------------------------------
-
-export function parseNumericFt(value: string | undefined | null): number {
-  if (!value) return 0;
-  const match = value.match(/[\d.]+/);
-  return match ? parseFloat(match[0]) : 0;
-}
-
-export function estimateLotDimensions(report: ZoningReportData): { lotWidth: number; lotDepth: number } {
-  let lotWidth = report.density_analysis?.lot_width_ft || report.numeric_params?.min_lot_width_ft || 0;
-  let lotDepth = report.density_analysis?.lot_depth_ft || 0;
-  if (lotWidth <= 0 || lotDepth <= 0) {
-    const lotArea = report.density_analysis?.lot_size_sqft || report.property_record?.lot_size_sqft || 0;
-    if (lotArea > 0) {
-      lotWidth = Math.round(Math.sqrt(lotArea / 1.4));
-      lotDepth = Math.round(lotWidth * 1.4);
-    }
-  }
-  return { lotWidth, lotDepth };
-}
-
-// ---------------------------------------------------------------------------
 // Comparable Sales section
 // ---------------------------------------------------------------------------
 
@@ -252,36 +236,41 @@ export function ComparableSalesSection({ report }: { report: ZoningReportData })
 // ---------------------------------------------------------------------------
 
 export function ProFormaSection({ report }: { report: ZoningReportData }) {
-  const pf = report.pro_forma;
-  if (!pf || pf.max_land_price <= 0) return null;
+  const model = residualModel(report);
+  if (!model.available) return <p className="text-sm text-[var(--text-muted)]">{model.reason}</p>;
+  const { pf, fees, basis, provisional } = model;
   const rows = [
     { label: "Gross Dev. Value", value: pf.gross_development_value, color: "bg-emerald-500" },
     { label: "Hard Costs", value: -pf.hard_costs, color: "bg-red-400" },
     { label: "Soft Costs", value: -pf.soft_costs, color: "bg-orange-400" },
+    { label: "Impact Fees", value: -fees, color: "bg-violet-400" },
     { label: "Builder Margin", value: -pf.builder_margin, color: "bg-amber-400" },
   ];
   return (
     <div className="space-y-3">
+      <p className="text-xs text-[var(--text-secondary)]">
+        {provisional ? "Preliminary scenario" : "Development scenario"} · {basis} · ${pf.adv_per_unit.toLocaleString("en-US")} per finished unit
+      </p>
       <div className="space-y-2">
         {rows.map((item) => {
           const width = (Math.abs(item.value) / pf.gross_development_value) * 100;
           return (
             <div key={item.label} className="flex items-center gap-3">
               <div className="w-28 shrink-0 text-right text-xs text-[var(--text-muted)]">{item.label}</div>
-              <div className="flex-1"><div className={`h-6 rounded ${item.color}`} style={{ width: `${Math.max(width, 2)}%` }} /></div>
+              <div className="flex-1"><div className={`h-6 rounded ${item.color}`} style={{ width: `${Math.min(width, 100)}%` }} /></div>
               <div className="w-24 shrink-0 text-right text-xs font-medium text-[var(--text-secondary)]">
-                {item.value < 0 ? "-" : ""}${Math.abs(item.value).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                {item.value < 0 ? "-" : ""}${Math.abs(item.value).toLocaleString("en-US", { maximumFractionDigits: 2 })}
               </div>
             </div>
           );
         })}
         <div className="flex items-center gap-3 border-t border-[var(--border)] pt-2">
-          <div className="w-28 shrink-0 text-right text-xs font-bold text-[var(--text-primary)]">Max Offer</div>
+          <div className="w-28 shrink-0 text-right text-xs font-bold text-[var(--text-primary)]">{pf.max_land_price < 0 ? "Shortfall" : "Land residual"}</div>
           <div className="flex-1">
-            <div className="h-6 rounded bg-[var(--text-primary)]" style={{ width: `${(pf.max_land_price / pf.gross_development_value) * 100}%` }} />
+            <div className="h-6 rounded bg-[var(--text-primary)]" style={{ width: `${Math.min(100, Math.abs(pf.max_land_price / pf.gross_development_value) * 100)}%` }} />
           </div>
           <div className="w-24 shrink-0 text-right text-sm font-bold text-[var(--text-primary)]">
-            ${pf.max_land_price.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            {pf.max_land_price.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 })}
           </div>
         </div>
       </div>
@@ -290,7 +279,7 @@ export function ProFormaSection({ report }: { report: ZoningReportData }) {
           { label: "Cost/Door", value: `$${pf.cost_per_door.toLocaleString(undefined, { maximumFractionDigits: 0 })}` },
           { label: "Construction $/SF", value: `$${pf.construction_cost_psf}` },
           { label: "Units", value: pf.max_units.toString() },
-          { label: "$/Door (Offer)", value: pf.max_units > 0 ? `$${(pf.max_land_price / pf.max_units).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "N/A" },
+          { label: "Residual / door", value: (pf.max_land_price / pf.max_units).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }) },
         ].map(({ label, value }) => (
           <div key={label} className="rounded-lg bg-[var(--bg-surface-raised)] p-3">
             <div className="text-xs text-[var(--text-muted)]">{label}</div>
@@ -300,7 +289,7 @@ export function ProFormaSection({ report }: { report: ZoningReportData }) {
       </div>
       {pf.notes && pf.notes.length > 0 && (
         <div className="space-y-1 text-xs text-[var(--text-muted)]">
-          {pf.notes.map((note) => <p key={note}>{note}</p>)}
+          {pf.notes.filter((note) => !/^(Max offer|Negative residual):/i.test(note)).map((note) => <p key={note}>{note}</p>)}
         </div>
       )}
     </div>

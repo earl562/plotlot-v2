@@ -5,6 +5,16 @@
 
 ---
 
+## Goal prompts
+
+Write every PlotLot goal as a single `<prompt>` with these sections in order:
+`goal`, `role`, `principles`, `inputs`, `setup`, `thinking`, `context`, `workflow`,
+`brief`, `tools`, `verification`, `failure_modes`, `cost`, `delivery`, `autonomy`.
+Use [the land deal goal](docs/product/land-deal-goal.md) as the worked example.
+Fill in the actual outcome, inputs, acceptance cases, stop conditions, evidence
+and approval boundaries for the task. Use thinking for effort levels only.
+When asked to run a goal, execute it and report the observed results.
+
 ## Current User Direction (September 7, 2026)
 
 - Work on `cpt-pro`. Launch targets are Miami-Dade, Broward, Palm Beach and Lee

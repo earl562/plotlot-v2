@@ -75,6 +75,7 @@ async def test_lookup_searches_ordinance_code_not_gis_code() -> None:
         mock_prop.return_value = _clark_rs20_record()
 
         mock_report = MagicMock()
+        mock_report.property_record = None
         mock_report.numeric_params = None
         mock_analysis.return_value = mock_report
 
@@ -151,6 +152,7 @@ async def test_lookup_passes_gis_code_through_when_no_crosswalk() -> None:
         mock_prop.return_value = record
 
         mock_report = MagicMock()
+        mock_report.property_record = None
         mock_report.numeric_params = None
         mock_analysis.return_value = mock_report
 

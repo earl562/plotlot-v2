@@ -12,7 +12,7 @@ on:
       - "hotfix/**"
       - "codex/**"
   pull_request:
-    branches: [main]
+    branches: [main, cpt-pro]
   workflow_dispatch:
 
 permissions:
@@ -83,7 +83,22 @@ jobs:
           python-version: "3.12"
           cache-dependency-glob: plotlot/uv.lock
       - run: uv sync --frozen --extra dev --extra eval
+      - name: Prepare the isolated test schema
+        run: uv run alembic upgrade head
+      - name: Verify zoning standards, county mappings and ingestion resume
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -X -v ON_ERROR_STOP=1 -U plotlot -d plotlot \
+            < tests/storage/parcel_reference.sql
       - run: uv run python -m pytest tests/unit/ -v --tb=short
+      - name: Check recorded cases and ordinance grounding
+        run: |
+          uv run python -m pytest tests/eval/test_eval_scorers.py tests/eval/test_eval_offline.py \
+            tests/eval/test_extraction_grounding.py tests/eval/test_agentic_land_use_goldset.py -q --tb=short
+
+      - name: Check recorded parcel decisions and required metrics
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///plotlot-ci-eval.db
+        run: uv run python scripts/ci_eval_gate.py --tag "ci-${{ github.sha }}"
 
   frontend-quality:
     name: Frontend Quality
@@ -115,7 +130,8 @@ jobs:
 
   playwright-no-db:
     name: Playwright No-DB
-    runs-on: ubuntu-latest
+    # The locked Playwright release cannot install Chromium on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     needs: [frontend-quality]
     defaults:
@@ -146,7 +162,7 @@ jobs:
 
   playwright-db:
     name: Playwright DB-Backed
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [backend-unit, frontend-quality]
     services:
@@ -231,7 +247,7 @@ jobs:
 
   repository-pair:
     name: Repository Pair Release Gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     needs: [backend-unit, frontend-quality, playwright-no-db, playwright-db]
     services:
@@ -250,8 +266,32 @@ jobs:
           --health-retries 5
     env:
       DATABASE_URL: postgresql+asyncpg://plotlot:plotlot@localhost:5433/plotlot
-      PAIR_MANIFEST_SIGNING_KEY: ${{ secrets.PAIR_MANIFEST_SIGNING_KEY }}
     steps:
+      - name: Check ByRight release inputs
+        id: pair-inputs
+        shell: bash
+        env:
+          BYRIGHT_REPOSITORY: ${{ vars.BYRIGHT_REPOSITORY }}
+          BYRIGHT_RELEASE_SHA: ${{ vars.BYRIGHT_RELEASE_SHA }}
+          PAIR_MANIFEST_SIGNING_KEY: ${{ secrets.PAIR_MANIFEST_SIGNING_KEY }}
+        run: |
+          failed=0
+          if [[ ! "$BYRIGHT_REPOSITORY" =~ ^[[:alnum:]_.-]+/[[:alnum:]_.-]+$ || "${BYRIGHT_REPOSITORY,,}" == "${GITHUB_REPOSITORY,,}" ]]
+          then
+            echo "::error::Set BYRIGHT_REPOSITORY to the separate ByRight owner/repository. The default checkout would duplicate PlotLot."
+            failed=1
+          fi
+          if [[ ! "$BYRIGHT_RELEASE_SHA" =~ ^[[:xdigit:]]{40}$ || "$BYRIGHT_RELEASE_SHA" =~ ^0+$ ]]
+          then
+            echo "::error::Set BYRIGHT_RELEASE_SHA to the full commit ID of the approved ByRight release."
+            failed=1
+          fi
+          if [[ -z "${PAIR_MANIFEST_SIGNING_KEY//[[:space:]]/}" ]]
+          then
+            echo "::error::The repository pair requires a nonempty PAIR_MANIFEST_SIGNING_KEY secret."
+            failed=1
+          fi
+          exit "$failed"
       - uses: actions/checkout@v6
         with:
           path: artifacts/clones/plotlot
@@ -269,6 +309,8 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Create signed pair manifest
+        env:
+          PAIR_MANIFEST_SIGNING_KEY: ${{ secrets.PAIR_MANIFEST_SIGNING_KEY }}
         run: |
           python3 artifacts/clones/plotlot/scripts/ci/create_repository_pair_manifest.py \
             --plotlot-clone artifacts/clones/plotlot \
@@ -278,6 +320,8 @@ jobs:
             --previous-plotlot-sha "${{ github.event.before || github.sha }}" \
             --verified-at "${{ github.run_id }}-${{ github.run_attempt }}"
       - name: Verify complete repository pair
+        env:
+          PAIR_MANIFEST_SIGNING_KEY: ${{ secrets.PAIR_MANIFEST_SIGNING_KEY }}
         run: |
           ./artifacts/clones/plotlot/scripts/ci/verify_repository_pair.sh \
             --plotlot-clone artifacts/clones/plotlot \
@@ -289,7 +333,7 @@ jobs:
           python3 artifacts/clones/plotlot/scripts/ci/run_poison_matrix.py \
             artifacts/evidence/poison-matrix.json
       - name: Upload redacted pair evidence
-        if: always()
+        if: always() && steps.pair-inputs.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: repository-pair-evidence

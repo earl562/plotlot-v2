@@ -141,6 +141,7 @@ async def test_lookup_uses_generic_query_not_municipality_when_no_zoning_code() 
         mock_prop.return_value = prop  # AsyncMock — awaiting returns prop
 
         mock_report = MagicMock()
+        mock_report.property_record = None
         mock_report.numeric_params = None
         mock_analysis.return_value = mock_report
 

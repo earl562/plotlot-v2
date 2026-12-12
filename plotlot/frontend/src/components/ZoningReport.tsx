@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { ZoningReportData } from "@/lib/api";
+import { parcelIssue, reportEnvelope, reportForExport } from "@/lib/dealEvidence";
 import DensityBreakdown from "./DensityBreakdown";
 import DocumentGenerator from "./DocumentGenerator";
 import ParcelViewer from "./ParcelViewer";
@@ -11,47 +12,13 @@ import { useToast } from "./Toast";
 import {
   DataRow,
   UsesList,
-  parseNumericFt,
-  estimateLotDimensions,
+  ParcelEvidence,
   ComparableSalesSection,
   ProFormaSection,
 } from "./ReportShared";
 
 interface ZoningReportProps {
   report: ZoningReportData;
-}
-
-const WELL_INDEXED = new Set([
-  "miami gardens", "miami-dade county", "miami dade county",
-  "boca raton", "miramar", "fort lauderdale",
-]);
-
-function getCoverageLevel(report: ZoningReportData): "full" | "partial" | "unknown" {
-  const municipality = report.municipality;
-  if (!municipality) return "unknown";
-  if (report.confidence === "low" && !report.zoning_district && !report.numeric_params) {
-    return "partial";
-  }
-  return WELL_INDEXED.has(municipality.toLowerCase()) ? "full" : "partial";
-}
-
-function CoverageBadge({ report }: { report: ZoningReportData }) {
-  const level = getCoverageLevel(report);
-  if (level === "unknown") return null;
-  if (level === "full") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-        Full zoning coverage
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400">
-      <span className="text-[10px] leading-none">◐</span>
-      Partial coverage — zoning data may be limited
-    </span>
-  );
 }
 
 function ConfidenceBadge({ level }: { level: string }) {
@@ -110,10 +77,8 @@ export default function ZoningReport({ report }: ZoningReportProps) {
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
-  const { lotWidth, lotDepth } = estimateLotDimensions(report);
-  const setbackFront = report.numeric_params?.setback_front_ft || parseNumericFt(report.setbacks?.front);
-  const setbackSide = report.numeric_params?.setback_side_ft || parseNumericFt(report.setbacks?.side);
-  const setbackRear = report.numeric_params?.setback_rear_ft || parseNumericFt(report.setbacks?.rear);
+  const issue = parcelIssue(report);
+  const envelope = reportEnvelope(report);
 
   const handleDownloadPDF = useCallback(async () => {
     if (pdfLoading) return;
@@ -124,7 +89,7 @@ export default function ZoningReport({ report }: ZoningReportProps) {
       const resp = await fetch(`${API_URL}/api/v1/geometry/report/pdf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(report),
+        body: JSON.stringify(reportForExport(report)),
       });
       if (!resp.ok) throw new Error("PDF generation failed");
       const blob = await resp.blob();
@@ -161,18 +126,15 @@ export default function ZoningReport({ report }: ZoningReportProps) {
           <p className="mt-1 text-xs text-[var(--text-muted)] sm:text-sm">
             {report.municipality}, {report.county} County
           </p>
-          <div className="mt-2">
-          <CoverageBadge report={report} />
-          </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
-          <ConfidenceBadge level={report.confidence} />
+          {!issue && <ConfidenceBadge level={report.confidence} />}
           {pdfError && <p className="text-right text-[10px] text-red-500">{pdfError}</p>}
           <button
             onClick={handleDownloadPDF}
-            disabled={pdfLoading}
+            disabled={pdfLoading || !!issue}
             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--text-secondary)] active:scale-[0.98] disabled:opacity-50 sm:min-h-0 sm:min-w-0"
-            title="Download PDF report"
+            title={issue || "Download PDF report"}
           >
             {pdfLoading ? (
               <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -189,21 +151,15 @@ export default function ZoningReport({ report }: ZoningReportProps) {
         </div>
       </div>
 
+      <ParcelEvidence report={report} />
       {report.property_record && <ErrorBoundary><ParcelViewer report={report} /></ErrorBoundary>}
 
       <div className="flex flex-wrap items-center gap-3 sm:gap-4">
         <span className="font-display text-3xl text-[var(--text-primary)] sm:text-4xl">{report.zoning_district}</span>
-        <CopyButton text={report.zoning_district} />
+        {report.zoning_district && <CopyButton text={report.zoning_district} />}
         <span className="text-sm text-[var(--text-muted)]">{report.zoning_description}</span>
       </div>
 
-      {/* Partial coverage callout */}
-          {getCoverageLevel(report) === "partial" && !report.zoning_district && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
-          Zoning ordinance data isn&apos;t indexed for {report.municipality} yet.
-          Property record and comparable sales data are still available.
-        </div>
-      )}
 
       {report.confidence !== "high" && (
         <div className={`flex items-center gap-2 rounded-lg ${confidenceBorder} bg-[var(--bg-surface-raised)] px-3 py-2`}>
@@ -211,15 +167,13 @@ export default function ZoningReport({ report }: ZoningReportProps) {
             <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.168 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
           </svg>
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            {report.confidence} confidence — verify with local zoning office
+            {report.confidence_warning || `${report.confidence} confidence — verify with local zoning office`}
           </span>
         </div>
       )}
 
-      {report.density_analysis && (() => {
-        const buildW = lotWidth > 0 ? Math.max(0, lotWidth - 2 * setbackSide) : 0;
-        const buildD = lotDepth > 0 ? Math.max(0, lotDepth - setbackFront - setbackRear) : 0;
-        const footprint = buildW > 0 && buildD > 0 ? buildW * buildD : 0;
+      {!issue && report.density_analysis && (() => {
+        const footprint = envelope ? envelope.width * envelope.depth : 0;
         const lotSize = report.density_analysis.lot_size_sqft || report.property_record?.lot_size_sqft || 0;
         const buildingArea = report.property_record?.building_area_sqft || 0;
         const coverageUsed = lotSize > 0 && buildingArea > 0 ? ((buildingArea / lotSize) * 100).toFixed(1) : null;
@@ -230,7 +184,7 @@ export default function ZoningReport({ report }: ZoningReportProps) {
         );
       })()}
 
-      {report.numeric_params?.property_type && report.density_analysis && (
+      {!issue && report.numeric_params?.property_type && report.density_analysis && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="section-pill">Property Type</span>
           <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-400">
@@ -259,9 +213,9 @@ export default function ZoningReport({ report }: ZoningReportProps) {
 
       {report.setbacks && [report.setbacks.front, report.setbacks.side, report.setbacks.rear].some((v) => v && v !== "null") && (
         <CollapsibleSection title="Setbacks">
-          {lotWidth > 0 && lotDepth > 0 && (setbackFront > 0 || setbackSide > 0 || setbackRear > 0) && (
+          {envelope && (
             <ErrorBoundary>
-              <SetbackDiagram lotWidth={lotWidth} lotDepth={lotDepth} setbackFront={setbackFront} setbackSide={setbackSide} setbackRear={setbackRear} />
+              <SetbackDiagram lotWidth={envelope.lotWidth} lotDepth={envelope.lotDepth} setbackFront={envelope.front} setbackSide={envelope.side} setbackRear={envelope.rear} />
             </ErrorBoundary>
           )}
           <div className="grid grid-cols-3 gap-3">
@@ -295,7 +249,7 @@ export default function ZoningReport({ report }: ZoningReportProps) {
         </CollapsibleSection>
       )}
 
-      {report.pro_forma && report.pro_forma.max_land_price > 0 && (
+      {!issue && report.pro_forma && (
         <CollapsibleSection title="Land Pro Forma">
           <ProFormaSection report={report} />
         </CollapsibleSection>

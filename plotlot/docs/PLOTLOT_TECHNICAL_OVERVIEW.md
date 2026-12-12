@@ -476,7 +476,7 @@ class Settings(BaseSettings):
     rate_limit_window_seconds: int = 60
 
     # Observability
-    mlflow_tracking_uri: str   # Defaults to Neon PostgreSQL
+    mlflow_tracking_uri: str   # Dedicated tracking store, defaults to sqlite:///mlflow.db
     mlflow_experiment_name: str = "plotlot"
     sentry_dsn: str = ""
     log_json: bool = True

@@ -36,11 +36,18 @@ def _report(
         county=county,
         state=state,
         zoning_district=zoning,
-        property_record=PropertyRecord(lot_size_sqft=lot_sqft),
+        property_record=PropertyRecord(folio="TEST-1", county=county, lot_size_sqft=lot_sqft),
         density_analysis=DensityAnalysis(
             max_units=max_units, governing_constraint="density", constraints=[]
         ),
-        pro_forma=LandProForma(max_units=max_units, max_land_price=residual),
+        pro_forma=LandProForma(
+            max_units=max_units,
+            max_land_price=residual,
+            adv_per_unit=500_000,
+            gross_development_value=500_000 * max_units,
+            hard_costs=500_000 * max_units - residual,
+            adv_source="override",
+        ),
         extraction_verification=ExtractionVerification(offer_is_provisional=provisional),
         site_risk=SiteRisk(overall_risk=flood),
     )
@@ -188,3 +195,101 @@ class TestScreenAddresses:
 
         await screen_addresses([f"a{i}" for i in range(8)], BuyBox(), analyze, concurrency=2)
         assert peak <= 2
+
+
+def test_unknown_inputs_cannot_satisfy_explicit_buy_box_filters():
+    report = _report()
+    report.extraction_verification = None
+    report.site_risk = None
+    report.property_record = None
+    report.density_analysis = None
+    report.pro_forma = None
+    result = evaluate_buy_box(
+        report,
+        BuyBox(
+            require_verified=True,
+            exclude_high_flood_risk=True,
+            max_lot_sqft=10000,
+            min_units=1,
+            min_residual=0,
+        ),
+    )
+    assert result.status == "rejected"
+    reasons = " ".join(result.reasons).lower()
+    assert all(key in reasons for key in ("lot", "flood", "unverified", "residual", "units"))
+    assert result.max_units is result.max_land_price is None
+
+
+def test_unknown_price_is_last_even_when_known_prices_are_negative():
+    unknown = _report(address="No exit data")
+    unknown.pro_forma = None
+    batch = screen_reports([unknown, _report(address="Loss", residual=-100)], BuyBox())
+    assert [row.address for row in batch.qualified] == ["Loss", "No exit data"]
+    assert batch.qualified[-1].residual_basis == "unavailable"
+
+
+async def test_stream_screens_actual_flood_evidence_and_keeps_one_error_local(client, monkeypatch):
+    import json
+    from unittest.mock import AsyncMock
+    from plotlot.core.types import FloodZoneInfo
+
+    async def analyze(address, **kwargs):
+        report = _report(address=address)
+        report.site_risk = None
+        report.property_record.lat = 25.5
+        report.property_record.lng = -80.4
+        if address == "bad":
+            raise RuntimeError("provider failed")
+        return report
+
+    flood = AsyncMock(
+        side_effect=[
+            FloodZoneInfo("AE", "", True, "high", ""),
+            None,
+            FloodZoneInfo("X", "", False, "minimal", ""),
+        ]
+    )
+    monkeypatch.setattr("plotlot.api.screening.analyze_property_full", analyze)
+    monkeypatch.setattr("plotlot.pipeline.site_risk._fetch_fema_flood_zone", flood)
+    response = await client.post(
+        "/api/v1/screen",
+        json={
+            "addresses": ["high", "unknown", "bad", "low"],
+            "exclude_high_flood_risk": True,
+            "concurrency": 1,
+        },
+    )
+    rows = [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
+    assert flood.await_count == 3
+    assert [x["address"] for x in rows[-2]["qualified"]] == ["low"]
+    assert [x["address"] for x in rows[-2]["rejected"]] == ["high", "unknown"]
+    assert rows[-2]["errors"][0]["address"] == "bad"
+    assert len([row for row in rows if "result" in row]) == 4
+
+
+async def test_sse_disconnect_cancels_outstanding_parcel_work(monkeypatch):
+    from plotlot.api.schemas import BuyBoxRequest
+    from plotlot.api.screening import screen
+
+    running = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def analyze(address, **kwargs):
+        if address == "slow":
+            running.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+        await running.wait()
+        return _report()
+
+    monkeypatch.setattr("plotlot.api.screening.analyze_property_full", analyze)
+    response = await screen(BuyBoxRequest(addresses=["slow", "fast"]))
+    events = response.body_iterator
+    assert "event: start" in await anext(events)
+    assert "event: result" in await anext(events)
+    await events.aclose()
+    assert stopped.is_set()

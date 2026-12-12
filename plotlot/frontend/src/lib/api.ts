@@ -61,6 +61,7 @@ export interface ConstraintData {
 }
 
 export interface DensityAnalysisData {
+  origin?: string;
   max_units: number;
   governing_constraint: string;
   constraints: ConstraintData[];
@@ -104,6 +105,7 @@ export interface PropertyRecordData {
   land_use_code: string;
   land_use_description: string;
   lot_size_sqft: number;
+  lot_size_source?: string;
   lot_dimensions: string;
   bedrooms: number;
   bathrooms: number;
@@ -137,6 +139,7 @@ export interface ComparableSaleData {
 
 export interface CompAnalysisData {
   comparables: ComparableSaleData[];
+  unit_comparables?: ComparableSaleData[];
   median_price_per_acre: number;
   estimated_land_value: number;
   adv_per_unit: number | null;
@@ -144,6 +147,9 @@ export interface CompAnalysisData {
 }
 
 export interface LandProFormaData {
+  impact_fees?: number;
+  impact_fees_per_unit?: number;
+  adv_source?: string;
   gross_development_value: number;
   hard_costs: number;
   soft_costs: number;
@@ -217,6 +223,13 @@ export interface ZoningReportData {
   sources: string[];
   confidence: string;
   source_refs?: SourceRefData[];
+  warnings?: string[];
+  extraction_verification?: {
+    overall: string;
+    offer_is_provisional?: boolean;
+    warnings?: string[];
+    fields?: Array<{ field: string; label: string; status: string; citation: string; section: string }>;
+  } | null;
   confidence_warning?: string;
   suggested_next_steps?: string[];
 }

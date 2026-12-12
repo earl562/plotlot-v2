@@ -20,9 +20,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from plotlot.core.types import ZoningReport
+from plotlot.core.types import SiteRisk, ZoningReport
+from plotlot.pipeline.decision_evidence import assess_decision, county_key
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +53,11 @@ class ScreeningResult:
     address: str
     status: str = "rejected"  # "qualified" | "rejected" | "error"
     score: float = 0.0  # ranking score = residual max land offer
-    max_units: int = 0
-    max_land_price: float = 0.0
+    max_units: int | None = None
+    max_land_price: float | None = None
+    residual_basis: str = "unavailable"
+    flood_risk: str = "unknown"
+    yield_verified: bool = False
     zoning_district: str = ""
     county: str = ""
     state: str = ""
@@ -74,36 +78,37 @@ class BatchScreeningResult:
     qualified_count: int = 0
 
 
-def _norm_county(county: str) -> str:
-    c = (county or "").strip().lower()
-    return c[: -len(" county")].strip() if c.endswith(" county") else c
-
-
 def evaluate_buy_box(report: ZoningReport, buy_box: BuyBox) -> ScreeningResult:
     """Evaluate one analyzed report against the buy box (pure, deterministic)."""
     prop = report.property_record
-    density = report.density_analysis
-    pf = report.pro_forma
-    ver = report.extraction_verification
-
+    evidence = assess_decision(report)
     lot_sqft = prop.lot_size_sqft if prop else 0.0
-    max_units = density.max_units if density else 0
-    max_land_price = pf.max_land_price if pf else 0.0
-    provisional = bool(ver.offer_is_provisional) if ver else False
+    max_units = evidence.units
+    verified = evidence.yield_verified
+    max_land_price = evidence.residual
+    flood = report.site_risk.flood_zone if report.site_risk else None
+    flood_risk = flood.risk_level if flood else "unknown"
+    if flood and flood.in_sfha:
+        flood_risk = "high"
 
     result = ScreeningResult(
         address=report.address,
-        score=max_land_price,
+        score=max_land_price if max_land_price is not None else 0,
         max_units=max_units,
         max_land_price=max_land_price,
         zoning_district=report.zoning_district,
         county=report.county,
         state=report.state,
         lot_size_sqft=lot_sqft,
-        offer_is_provisional=provisional,
+        offer_is_provisional=evidence.provisional,
+        flood_risk=flood_risk,
+        yield_verified=verified,
+        residual_basis=evidence.basis,
     )
 
     reasons: list[str] = []
+    if evidence.parcel_issue:
+        reasons.append(evidence.parcel_issue)
 
     if buy_box.states:
         wanted = {s.strip().upper() for s in buy_box.states}
@@ -111,8 +116,8 @@ def evaluate_buy_box(report: ZoningReport, buy_box: BuyBox) -> ScreeningResult:
             reasons.append(f"State {report.state or '?'} not in target {sorted(wanted)}")
 
     if buy_box.counties:
-        wanted_c = {_norm_county(c) for c in buy_box.counties}
-        if _norm_county(report.county) not in wanted_c:
+        wanted_c = {county_key(c) for c in buy_box.counties}
+        if county_key(report.county) not in wanted_c:
             reasons.append(f"County {report.county or '?'} not in target list")
 
     if buy_box.zoning_prefixes:
@@ -120,22 +125,34 @@ def evaluate_buy_box(report: ZoningReport, buy_box: BuyBox) -> ScreeningResult:
         if not any(district.startswith(p.strip().upper()) for p in buy_box.zoning_prefixes):
             reasons.append(f"Zoning {report.zoning_district or '?'} not in target types")
 
-    if buy_box.min_lot_sqft is not None and lot_sqft < buy_box.min_lot_sqft:
+    if (buy_box.min_lot_sqft is not None or buy_box.max_lot_sqft is not None) and lot_sqft <= 0:
+        reasons.append("Lot size unavailable")
+    elif buy_box.min_lot_sqft is not None and lot_sqft < buy_box.min_lot_sqft:
         reasons.append(f"Lot {lot_sqft:,.0f} sqft below min {buy_box.min_lot_sqft:,.0f}")
-    if buy_box.max_lot_sqft is not None and lot_sqft > buy_box.max_lot_sqft:
+    elif buy_box.max_lot_sqft is not None and lot_sqft > buy_box.max_lot_sqft:
         reasons.append(f"Lot {lot_sqft:,.0f} sqft above max {buy_box.max_lot_sqft:,.0f}")
 
-    if buy_box.min_units is not None and max_units < buy_box.min_units:
-        reasons.append(f"Max units {max_units} below min {buy_box.min_units}")
+    if buy_box.min_units is not None:
+        if max_units is None:
+            reasons.append("Max units unavailable: verify the applicable standards")
+        elif max_units < buy_box.min_units:
+            reasons.append(f"Max units {max_units} below min {buy_box.min_units}")
 
-    if buy_box.min_residual is not None and max_land_price < buy_box.min_residual:
-        reasons.append(f"Residual ${max_land_price:,.0f} below min ${buy_box.min_residual:,.0f}")
+    if buy_box.min_residual is not None:
+        if max_land_price is None:
+            reasons.append(f"Residual unavailable: {evidence.residual_issue}")
+        elif max_land_price < buy_box.min_residual:
+            reasons.append(
+                f"Residual ${max_land_price:,.0f} below min ${buy_box.min_residual:,.0f}"
+            )
 
-    if buy_box.exclude_high_flood_risk and report.site_risk:
-        if (report.site_risk.overall_risk or "").lower() == "high":
+    if buy_box.exclude_high_flood_risk:
+        if flood_risk == "high":
             reasons.append("High flood risk")
+        elif flood_risk not in {"minimal", "moderate", "low"}:
+            reasons.append("Flood risk unknown: verify the parcel against the FEMA map")
 
-    if buy_box.require_verified and provisional:
+    if buy_box.require_verified and not verified:
         reasons.append("Buildable-unit drivers unverified (provisional)")
 
     result.reasons = reasons
@@ -148,7 +165,7 @@ def _assemble(results: list[ScreeningResult], buy_box: BuyBox) -> BatchScreening
     qualified = [r for r in results if r.status == "qualified"]
     rejected = [r for r in results if r.status == "rejected"]
     errors = [r for r in results if r.status == "error"]
-    qualified.sort(key=lambda r: r.score, reverse=True)
+    qualified.sort(key=lambda r: (r.max_land_price is not None, r.score), reverse=True)
     if buy_box.max_results > 0:
         qualified = qualified[: buy_box.max_results]
     return BatchScreeningResult(
@@ -181,24 +198,37 @@ async def screen_addresses(
     rather than failing the batch. ``on_result`` (if given) is awaited as each
     address completes — used by the API layer to stream progress.
     """
-    semaphore = asyncio.Semaphore(max(1, concurrency))
+    semaphore = asyncio.Semaphore(min(8, max(1, concurrency)))
+
+    async def _assess(address: str) -> ScreeningResult:
+        report = await analyze_fn(address)
+        if report is None:
+            return ScreeningResult(
+                address=address, status="error", error="could not analyze address"
+            )
+        record = report.property_record
+        if (
+            buy_box.exclude_high_flood_risk
+            and report.site_risk is None
+            and record
+            and record.lat is not None
+            and record.lng is not None
+        ):
+            from plotlot.pipeline.site_risk import _fetch_fema_flood_zone
+
+            zone = await _fetch_fema_flood_zone(record.lat, record.lng)
+            report = replace(report, site_risk=SiteRisk(flood_zone=zone))
+        return evaluate_buy_box(report, buy_box)
 
     async def _one(address: str) -> ScreeningResult:
         async with semaphore:
             try:
-                report = await asyncio.wait_for(analyze_fn(address), timeout=per_item_timeout)
+                result = await asyncio.wait_for(_assess(address), timeout=per_item_timeout)
             except TimeoutError:
                 result = ScreeningResult(address=address, status="error", error="timeout")
             except Exception as exc:  # isolate per-item failures
                 logger.warning("Screening failed for %s: %s", address[:60], exc)
                 result = ScreeningResult(address=address, status="error", error=str(exc))
-            else:
-                if report is None:
-                    result = ScreeningResult(
-                        address=address, status="error", error="could not analyze address"
-                    )
-                else:
-                    result = evaluate_buy_box(report, buy_box)
             if on_result is not None:
                 await on_result(result)
             return result

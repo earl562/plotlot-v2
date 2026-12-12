@@ -12,6 +12,7 @@ Uses SSE streaming for real-time token delivery + tool status events.
 
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -783,9 +784,8 @@ CHAT_TOOLS: list[dict[str, Any]] = [
                 "and return only the ones that fit the user's criteria, ranked by the "
                 "deterministic residual max land offer (best deals first). Use this when "
                 "the user has a LIST of parcels/addresses and asks which fit their box or "
-                "pencil best. Each address runs through the SAME grounded pipeline as "
-                "analyze_property (verified units + residual), so the rankings are "
-                "source-based, not estimated. Heavy operation — keep the list to ~20."
+                "pencil best. Cite the residual basis, flag provisional figures and "
+                "treat missing prices as unknown. Keep the list to about 20 addresses."
             ),
             "parameters": {
                 "type": "object",
@@ -1629,14 +1629,22 @@ def _build_active_analysis_context(payload: dict) -> str:
         if val.get("exit_value_formula"):
             lines.append(f"Exit value: {val['exit_value_formula']}")
         elif val.get("adv_per_unit") is not None:
-            adv_note = "" if val.get("adv_source") == "comps" else " [regional estimate, no comps]"
+            adv_note = (
+                " [regional estimate, no comps]"
+                if val.get("adv_source") == "regional_default"
+                else ""
+            )
             lines.append(
                 f"After-development value PER UNIT (exit): ${val['adv_per_unit']:,.0f} "
                 f"(source: {val.get('adv_source', 'n/a')}){adv_note} — this is per unit, "
                 "do NOT divide by the unit count"
             )
-        if val.get("max_land_price_residual") is not None:
+        if val.get("residual_issue"):
+            lines.append(f"Residual withheld. {val['residual_issue']}")
+        elif val.get("max_land_price_residual") is not None:
             lines.append(f"Max land price (residual): ${val['max_land_price_residual']:,.0f}")
+            if val.get("offer_is_provisional"):
+                lines.append("Provisional estimate. Verify the inputs before quoting an offer.")
         rng = val.get("land_value_range")
         if rng and rng[1]:  # only when comps gave a real range (else it's $0–$0)
             lines.append(f"Land value range: ${rng[0]:,.0f}–${rng[1]:,.0f}")
@@ -1904,80 +1912,82 @@ def _build_source_answer(payload: dict) -> str | None:
     driver, so the caller falls back to the model (whose policy tells it to say the
     section wasn't captured rather than invent one).
     """
+    from plotlot.pipeline.calculator import SQFT_PER_ACRE
+
     by_right = payload.get("by_right") or {}
-    drivers = by_right.get("verified_drivers") or []
-    verified = [d for d in drivers if d.get("status") == "verified" and d.get("citation")]
-    if not verified:
+    governing = by_right.get("governing_constraint") or ""
+    # Older saved analyses stored the field name instead of the calculator key.
+    field = {
+        "density": "max_density_units_per_acre",
+        "max_density_units_per_acre": "max_density_units_per_acre",
+        "min_lot_area": "min_lot_area_per_unit_sqft",
+        "min_lot_area_per_unit_sqft": "min_lot_area_per_unit_sqft",
+    }.get(governing)
+    if not field:
+        return None
+    matches = [
+        d
+        for d in by_right.get("verified_drivers") or []
+        if d.get("field") == field
+        and d.get("status") == "verified"
+        and (d.get("citation") or "").strip()
+    ]
+    if len(matches) != 1:
+        return None
+    driver = matches[0]
+    section = (driver.get("section") or "").strip()
+    citation = driver["citation"].strip().strip("•").strip()
+    authority = (payload.get("municipality") or "").strip()
+    if not citation:
+        return None
+    quote = f'> "{citation}"' + (f" — {section}" if section else "")
+    if not authority:
+        return (
+            f"**VERIFIED excerpt**\n\n{quote}\n\nConfirm which jurisdiction governs the parcel "
+            "before relying on a unit count."
+        )
+    max_units = by_right.get("max_units")
+    if max_units is None:
+        return (
+            f"**{authority} — cited rule**\n\n{quote}\n\nUnit count withheld pending verification."
+        )
+
+    lot = payload.get("lot_size_sqft") or 0
+    src_val = driver.get("source_value") or 0
+    if not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in (lot, src_val)):
+        return None
+    if field == "max_density_units_per_acre":
+        raw = src_val * (lot / SQFT_PER_ACRE)
+        formula = f"{lot:,.2f} sqft ÷ {SQFT_PER_ACRE:,} sqft/acre × {src_val:g} units/acre"
+    else:
+        raw = lot / src_val
+        formula = f"{lot:,.2f} sqft ÷ {src_val:,g} sqft/unit"
+    if not math.isfinite(raw) or math.floor(raw) != max_units:
         return None
 
-    max_units = by_right.get("max_units")
     zoning = payload.get("zoning_code") or "this zone"
-    lot = payload.get("lot_size_sqft")
-    lot_source = payload.get("lot_size_source") or ""
-    lot_confirmed = lot_source == "assessor"
-    lot_unconfirmed = lot_source == "geometry"
-
-    # Prefer the driver matching the governing constraint, else the first verified.
-    governing = by_right.get("governing_constraint") or ""
-    driver = next((d for d in verified if d.get("field") == governing), verified[0])
-    citation = (driver.get("citation") or "").strip().strip("•").strip()
-    section = (driver.get("section") or "").strip()
-    src_val = driver.get("source_value")
-    label = driver.get("label") or driver.get("field") or "the governing constraint"
-
     lines = [
-        f"**Source for the {max_units}-unit by-right count — {zoning}**",
+        f"**Source for the {max_units}-unit by-right count — {authority}, {zoning}**",
         "",
-        "This is source-verified: the count matches the exact San Diego Municipal "
-        "Code sentence PlotLot retrieved for this parcel.",
+        quote,
         "",
-        f'> "{citation}"' + (f"  — {section}" if section else ""),
-        "",
+        f"{formula} = {raw:.2f} → **{max_units} units** (rounded down)",
     ]
-    if src_val and lot:
-        lot_label = (
-            "county assessor — legal lot"
-            if lot_confirmed
-            else "GIS polygon ESTIMATE — confirm with assessor"
-            if lot_unconfirmed
-            else "lot area"
-        )
-        lines.append(f"- Governing constraint: {label} — {src_val:,.0f} sqft of lot area per unit")
-        lines.append(f"- Lot area: {lot:,.0f} sqft ({lot_label})")
+    if payload.get("lot_size_source") == "geometry":
         lines.append(
-            f"- Math: {lot:,.0f} sqft lot ÷ {src_val:,.0f} sqft/unit = "
-            f"{lot / src_val:.2f} → **{max_units} units** (rounded down)"
+            "The rule is VERIFIED. The count is **PROVISIONAL** because the area comes "
+            "from a GIS polygon. Confirm it with the county assessor."
         )
-    if lot_unconfirmed:
-        lines.append(
-            "- Status: the density **rule** is VERIFIED against the ordinance, but the "
-            "lot area is a GIS parcel-polygon estimate, not the recorded legal lot — so "
-            f"the {max_units}-unit count is **PROVISIONAL** until the lot is confirmed "
-            "with the county assessor (a different lot area changes the count)."
-        )
+    elif by_right.get("offer_is_provisional"):
+        lines.append("The count remains **PROVISIONAL** pending verification of its inputs.")
     else:
-        lines.append("- Verification status: **VERIFIED** against the retrieved ordinance text")
-    if section:
-        lines.append(
-            f"\nThe quote above is the verbatim ordinance sentence from {section} — I'm "
-            "not adding a finer subsection number or wording beyond what the retrieved "
-            "text contains."
-        )
-    else:
-        lines.append(
-            "\nThe retrieved text didn't carry a section label, so I'm citing the "
-            "sentence itself rather than guessing a subsection number."
-        )
+        lines.append("Verification status: **VERIFIED** against the retrieved ordinance text")
 
-    # Honest provenance on the financial side — the unit count is verified, but the
-    # exit/residual are regional estimates unless real comps were found.
     val = payload.get("valuation") or {}
-    if val.get("adv_source") and val.get("adv_source") != "comps":
-        lines.append(
-            "\nNote: the unit count is verified, but the financial figures (exit value, "
-            "residual) are regional estimates — no local sold-unit comps were found — so "
-            "treat those as estimates, not appraised."
-        )
+    if val.get("residual_issue"):
+        lines.append(f"Residual withheld. {val['residual_issue']}")
+    elif val.get("adv_basis"):
+        lines.append(val["adv_basis"])
     return "\n".join(lines)
 
 
@@ -2441,14 +2451,17 @@ def _format_grounded_analysis(report) -> dict:
     if pr and pr.owner:
         out["owner"] = pr.owner
 
+    from plotlot.pipeline.decision_evidence import assess_decision
+
+    evidence = assess_decision(report)
     density = report.density_analysis
     ev = report.extraction_verification
     if density is not None:
         # A count built on an unconfirmed (geometry) lot area cannot be firm even
         # when the ordinance rule itself verified — the INPUT is unverified.
-        provisional = bool(ev and ev.offer_is_provisional) or lot_unconfirmed
+        provisional = not evidence.yield_verified
         out["by_right"] = {
-            "max_units": density.max_units,
+            "max_units": evidence.units,
             "governing_constraint": density.governing_constraint,
             "confidence": density.confidence,
             "verification": "provisional" if provisional else "verified",
@@ -2487,7 +2500,9 @@ def _format_grounded_analysis(report) -> dict:
         valuation["adv_source"] = comps.adv_source or "regional_default"
         valuation["comp_confidence"] = round(comps.confidence, 2)
     if pf is not None:
-        valuation["max_land_price_residual"] = _round(pf.max_land_price)
+        valuation["max_land_price_residual"] = _round(evidence.residual, 2)
+        valuation["offer_is_provisional"] = evidence.provisional
+        valuation["residual_issue"] = evidence.residual_issue
         valuation["gross_development_value"] = _round(pf.gross_development_value)
         valuation["impact_fees_per_unit"] = _round(pf.impact_fees_per_unit)
         # If a real itemized fee schedule is registered for this jurisdiction, emit
@@ -2543,12 +2558,16 @@ def _format_grounded_analysis(report) -> dict:
                 "development value (GDV). ADV is PER UNIT — never divide it by the "
                 "unit count."
             )
-        valuation["adv_source"] = pf.adv_source or valuation.get("adv_source", "")
-        if valuation["adv_source"] != "comps":
+        valuation["adv_source"] = evidence.basis
+        if evidence.basis == "regional_default":
             valuation["adv_basis"] = (
                 "regional market default — no local sold-unit comps were found; "
                 "treat exit value and residual as estimates, not appraised"
             )
+        elif evidence.basis == "override":
+            valuation["adv_basis"] = "User-supplied sale price. Verify against finished-unit sales."
+        elif evidence.basis == "unconfirmed":
+            valuation["adv_basis"] = "Finished-unit sales have not been confirmed."
         valuation["market"] = pf.market
     out["valuation"] = valuation or None
 
@@ -2556,7 +2575,7 @@ def _format_grounded_analysis(report) -> dict:
     # ("what if construction +20% / exit -10%?") are answered from the grid instead
     # of the narrator freelancing invented cost ranges.
     sens = report.sensitivity
-    if sens is not None and sens.grid:
+    if sens is not None and sens.grid and evidence.residual is not None:
         out["sensitivity"] = _format_sensitivity(sens)
 
     ent = report.entitlement
@@ -2911,6 +2930,9 @@ async def _execute_screen_properties(args: dict) -> str:
             "county": r.county,
             "state": r.state,
             "offer_is_provisional": r.offer_is_provisional,
+            "yield_verified": r.yield_verified,
+            "residual_basis": r.residual_basis,
+            "flood_risk": r.flood_risk,
         }
 
     return json.dumps(
@@ -2926,9 +2948,8 @@ async def _execute_screen_properties(args: dict) -> str:
             ],
             "error_count": len(batch.errors),
             "grounding_note": (
-                "Rankings come from the deterministic residual offer on verified units. "
-                "Cite only these results. Deals marked offer_is_provisional have an "
-                "unverified unit count — flag them as provisional, not firm."
+                "Ranked by available residuals. Missing prices sort last. "
+                "Disclose the residual basis and flag provisional figures for verification."
             ),
         }
     )

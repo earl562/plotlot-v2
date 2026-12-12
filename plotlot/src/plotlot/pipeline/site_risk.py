@@ -83,20 +83,25 @@ async def _fetch_fema_flood_zone(
         logger.warning("FEMA API unavailable: %s", exc)
         return None
 
-    features = data.get("features") or []
-    if not features:
-        # No FEMA record = outside any mapped flood zone → minimal risk
-        return FloodZoneInfo(
-            zone="X",
-            zone_subtype="",
-            in_sfha=False,
-            risk_level="minimal",
-            description=_FLOOD_DESCRIPTIONS["X"],
-        )
+    if not isinstance(data, dict) or data.get("error") or data.get("exceededTransferLimit"):
+        return None
+    features = data.get("features")
+    if not isinstance(features, list) or not features:
+        return None
+    # Boundary points can intersect several zones. A provider's row order is arbitrary.
+    zones = []
+    for feature in features:
+        attrs = feature.get("attributes") if isinstance(feature, dict) else None
+        if not isinstance(attrs, dict) or not str(attrs.get("FLD_ZONE") or "").strip():
+            return None
+        zones.append(_parse_flood_zone(attrs))
+    severity = {"high": 3, "undetermined": 2, "moderate": 1, "minimal": 0}
+    return max(zones, key=lambda item: severity[item.risk_level])
 
-    attrs = features[0].get("attributes") or {}
-    zone = (attrs.get("FLD_ZONE") or "X").strip().upper()
-    subty = (attrs.get("ZONE_SUBTY") or "").strip()
+
+def _parse_flood_zone(attrs: dict) -> FloodZoneInfo:
+    zone = str(attrs["FLD_ZONE"]).strip().upper()
+    subty = str(attrs.get("ZONE_SUBTY") or "").strip()
     sfha_tf = str(attrs.get("SFHA_TF") or "").strip().upper()
 
     # ZONE_SUBTY "0.2 PCT ANNUAL CHANCE FLOOD HAZARD" → treat as X500
@@ -106,7 +111,10 @@ async def _fetch_fema_flood_zone(
 
     risk_level = _FLOOD_RISK_LEVELS.get(zone_key, "undetermined")
     description = _FLOOD_DESCRIPTIONS.get(zone_key, f"Flood zone {zone}")
-    in_sfha = sfha_tf == "T" or risk_level == "high"
+    if sfha_tf == "T" and risk_level != "high":
+        risk_level = "high"
+        description = f"Mapped Special Flood Hazard Area (zone {zone}). Confirm with FEMA."
+    in_sfha = risk_level == "high"
 
     return FloodZoneInfo(
         zone=zone,

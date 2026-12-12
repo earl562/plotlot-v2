@@ -66,7 +66,11 @@ test.describe("canonical stubbed lookup UAT", () => {
       const report = page.getByTestId("report-root");
       await expect(report).toBeVisible();
       await expect(report.getByRole("heading", { name: lead.address, exact: true })).toBeVisible();
-      await expect(report.getByText("Recorded public sample")).toBeVisible();
+      // An SSE success can still lack a parcel. Do not promote its synthetic yield.
+      await expect(report.getByText(/No property record was resolved/)).toBeVisible();
+      await expect(report.getByText("Recorded public sample")).toHaveCount(0);
+      await expect(report.getByLabel(/asking price/i)).toHaveCount(0);
+      await expect(report.getByRole("button", { name: "PDF" })).toBeDisabled();
       await expect(
         report.getByText(`${lead.municipality}, ${lead.countyLabel} County`),
       ).toBeVisible();
@@ -88,6 +92,19 @@ test("report navigation does not automatically request optional AI illustrations
     result: {
       ...report,
       zoning_description: "Synthetic illustration opt-in fixture",
+      lat: null,
+      lng: null,
+      property_record: {
+        folio: "SYNTHETIC-001", county: lead.countyLabel, lot_size_sqft: 10_000,
+        zoning_code: report.zoning_district, lot_dimensions: "100 x 100",
+      },
+      numeric_params: { setback_front_ft: 20, setback_rear_ft: 5, setback_side_ft: 10 },
+      pro_forma: {
+        max_units: 1, gross_development_value: 1_000_000, adv_per_unit: 1_000_000,
+        adv_source: "regional_default", hard_costs: 500_000, soft_costs: 100_000,
+        impact_fees: 40_000, builder_margin: 200_000, max_land_price: 160_000,
+        cost_per_door: 640_000, construction_cost_psf: 250, notes: [],
+      },
       density_analysis: {
         ...report.density_analysis,
         lot_size_sqft: 10_000,
@@ -99,6 +116,11 @@ test("report navigation does not automatically request optional AI illustrations
   });
   await runLookupFlow(page, lead.address);
   await expect(page.getByTestId("report-root")).toBeVisible();
+
+  await expect(page.getByText("Recorded public sample")).toBeVisible();
+  await expect(page.getByText(/Preliminary scenario/)).toBeVisible();
+  await page.getByLabel(/asking price/i).fill("190,000");
+  await expect(page.getByText(/\$30,000 above the residual/)).toContainText("17.0%");
 
   // When the analyst visits every report tab and returns to the illustration panel.
   for (const tab of ["Property", "Zoning", "Analysis", "Deal", "Analysis"]) {

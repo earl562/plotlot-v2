@@ -43,12 +43,12 @@ class TestNumericExtractionEdgeCases:
         assert "OK" in result.rationale
 
     def test_no_expected_params(self):
-        """No expected params → perfect score (nothing to check)."""
+        """No numeric target means the row must not affect the average."""
         result = numeric_extraction_accuracy(
             outputs={"numeric_params": {"a": 1}},
             expectations={"numeric_params": {}},
         )
-        assert result.value == 1.0
+        assert result is None
 
 
 class TestReportCompletenessEdgeCases:
@@ -167,13 +167,12 @@ class TestSetbackAccuracy:
         assert "MISSING" in result.rationale
 
     def test_no_expected_setbacks(self):
-        """No expected setbacks → perfect score (nothing to check)."""
+        """Unlabeled reports do not supply evidence of setback accuracy."""
         result = setback_accuracy(
             outputs={"numeric_params": {"max_height_ft": 35.0}},
             expectations={"numeric_params": {"max_height_ft": 35.0}},
         )
-        assert result.value == 1.0
-        assert "No expected setbacks" in result.rationale
+        assert result is None
 
 
 class TestMaxUnitsMatch:

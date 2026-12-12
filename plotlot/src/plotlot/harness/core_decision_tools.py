@@ -151,6 +151,9 @@ async def handle_analyze_upzoning(args: dict[str, Any], context: ToolContext) ->
 def serialize_analysis_report(report: Any) -> dict[str, Any]:
     """Shape a deep deterministic report into the stable agent decision contract."""
 
+    from plotlot.pipeline.decision_evidence import assess_decision
+
+    evidence = assess_decision(report)
     property_record = report.property_record
     density = report.density_analysis
     verification = report.extraction_verification
@@ -158,12 +161,12 @@ def serialize_analysis_report(report: Any) -> dict[str, Any]:
     pro_forma = report.pro_forma
 
     by_right = {
-        "max_units": density.max_units if density else None,
+        "max_units": evidence.units,
         "governing_constraint": density.governing_constraint if density else "unknown",
         "confidence": density.confidence if density else "low",
         "origin": density.origin if density else "unknown",
         "verification": verification.overall if verification else "unverified",
-        "offer_is_provisional": (verification.offer_is_provisional if verification else True),
+        "offer_is_provisional": not evidence.yield_verified,
         "constraints": _jsonable(density.constraints) if density else [],
         "notes": list(density.notes) if density else [],
     }
@@ -183,9 +186,11 @@ def serialize_analysis_report(report: Any) -> dict[str, Any]:
             [comps.estimated_land_value_low, comps.estimated_land_value_high] if comps else None
         ),
         "adv_per_unit": adv_per_unit,
-        "adv_source": adv_source,
+        "adv_source": evidence.basis if pro_forma else adv_source,
         "gross_development_value": (pro_forma.gross_development_value if pro_forma else None),
-        "max_land_price_residual": pro_forma.max_land_price if pro_forma else None,
+        "max_land_price_residual": evidence.residual,
+        "residual_issue": evidence.residual_issue,
+        "offer_is_provisional": evidence.provisional,
         "impact_fees_per_unit": pro_forma.impact_fees_per_unit if pro_forma else None,
         "cost_per_door": pro_forma.cost_per_door if pro_forma else None,
         "construction_cost_psf": (pro_forma.construction_cost_psf if pro_forma else None),
@@ -211,7 +216,7 @@ def serialize_analysis_report(report: Any) -> dict[str, Any]:
         "property_record": _jsonable(property_record),
         "by_right": by_right,
         "valuation": valuation,
-        "sensitivity": _jsonable(report.sensitivity),
+        "sensitivity": _jsonable(report.sensitivity) if evidence.residual is not None else None,
         "entitlement": _jsonable(report.entitlement),
         "site_risk": _jsonable(report.site_risk),
         "coastal_height_overlay": _jsonable(report.coastal_overlay),
@@ -283,6 +288,9 @@ def _screening_row(result: Any) -> dict[str, Any]:
         "state": result.state,
         "lot_size_sqft": result.lot_size_sqft,
         "offer_is_provisional": result.offer_is_provisional,
+        "yield_verified": result.yield_verified,
+        "residual_basis": result.residual_basis,
+        "flood_risk": result.flood_risk,
         "reasons": list(result.reasons),
     }
 
@@ -358,8 +366,8 @@ async def handle_screen_properties(args: dict[str, Any], context: ToolContext) -
             for item in batch.errors[:5]
         ],
         "grounding_note": (
-            "Rankings come from the deterministic residual offer. "
-            "Rows marked offer_is_provisional rely on unverified unit drivers."
+            "Ranked by available residuals. Missing prices sort last. "
+            "Disclose the residual basis and flag provisional figures for verification."
         ),
     }
 

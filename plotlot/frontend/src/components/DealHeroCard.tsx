@@ -1,5 +1,6 @@
 "use client";
 
+import { compareAsk, parcelIssue, residualModel } from "@/lib/dealEvidence";
 import { useState } from "react";
 import { motion } from "framer-motion";
 import type { DealType } from "./DealTypeSelector";
@@ -42,6 +43,7 @@ function MiniInput({ label, value, onChange, prefix, suffix, placeholder, min, m
         <input
           type="text"
           inputMode="decimal"
+          aria-label={label}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
@@ -69,8 +71,8 @@ function fmtPct(n: number | null | undefined): string {
   return `${n.toFixed(1)}%`;
 }
 
-/** Calculate median days on market from comp sale dates */
-function calcMedianDOM(comps: ComparableSaleData[]): number | null {
+/** Elapsed time since a sale is distinct from listing duration. */
+function medianSaleAge(comps: ComparableSaleData[]): number | null {
   const now = Date.now();
   const days = comps
     .map((c) => {
@@ -111,27 +113,75 @@ function MetricGrid({ metrics }: { metrics: Array<{ label: string; value: string
 // Land Deal Hero
 // ---------------------------------------------------------------------------
 
+const money = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+
 function LandDealHero({ report }: { report: ZoningReportData }) {
-  const da = report.density_analysis;
-  const pf = report.pro_forma;
-  const maxUnits = da?.max_units ?? 0;
-  const maxOffer = pf?.max_land_price ?? 0;
-  const rlvPerDoor = maxUnits > 0 && maxOffer > 0 ? maxOffer / maxUnits : 0;
-  const gdv = pf?.gross_development_value ?? 0;
-  const totalCost = (pf?.hard_costs ?? 0) + (pf?.soft_costs ?? 0) + maxOffer;
-  const devMargin = gdv > 0 ? ((gdv - totalCost) / gdv) * 100 : null;
-  const governing = da?.governing_constraint?.replace(/_/g, " ") || "N/A";
+  const [ask, setAsk] = useState("");
+  const model = residualModel(report);
+  const units = report.density_analysis?.max_units;
+  const governing = report.density_analysis?.governing_constraint?.replace(/_/g, " ") || "Unknown";
+  if (!model.available) {
+    return (
+      <div className="space-y-2 text-sm text-[var(--text-secondary)]">
+        {units != null && Number.isInteger(units) && units >= 0 && (
+          <p>Modeled units · {units} · {governing}</p>
+        )}
+        <p>{model.reason}</p>
+      </div>
+    );
+  }
+
+  const { pf, basis, provisional, targetMargin } = model;
+  const residual = pf.max_land_price;
+  const comparison = compareAsk(pf, ask);
+  const invalid = !!ask.trim() && !comparison;
 
   return (
-    <MetricGrid
-      metrics={[
-        { label: "Max Units", value: maxUnits > 0 ? maxUnits.toString() : "N/A", highlight: true },
-        { label: "Max Offer (RLV)", value: fmt(maxOffer), highlight: true },
-        { label: "RLV / Door", value: fmt(rlvPerDoor) },
-        { label: "Dev Margin", value: fmtPct(devMargin) },
+    <div className="space-y-3">
+      <MetricGrid metrics={[
+        { label: "Modeled units", value: String(pf.max_units), highlight: true },
+        { label: residual < 0 ? "Shortfall" : "Land residual", value: money.format(residual), highlight: residual > 0 },
+        { label: "Residual / door", value: money.format(residual / pf.max_units) },
+        { label: "Target margin", value: fmtPct(targetMargin) },
         { label: "Governing", value: governing },
-      ]}
-    />
+      ]} />
+      <div className="rounded-xl border border-[var(--border)] p-3 text-sm text-[var(--text-secondary)]">
+        <p className="font-medium">
+          {provisional ? "Preliminary scenario" : "Development scenario"} · {basis} · {money.format(pf.adv_per_unit)} per finished unit
+        </p>
+        {provisional && <p className="mt-1 text-xs">Confirm the permitted yield and finished-unit sales before setting an offer.</p>}
+        {residual <= 0 && <p className="mt-1 text-xs">No positive land price meets the target under these assumptions.</p>}
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="block text-xs font-medium">
+            Seller asking price (USD)
+            <input
+              type="text"
+              inputMode="decimal"
+              value={ask}
+              onChange={(event) => setAsk(event.target.value)}
+              aria-invalid={invalid}
+              placeholder="Enter price"
+              className="mt-1 block w-44 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base text-[var(--text-primary)]"
+            />
+          </label>
+          <div aria-live="polite" className="pb-1 font-medium tabular-nums">
+            {invalid && <p role="alert">Enter a nonnegative amount with up to two decimal places.</p>}
+            {comparison && (
+              <p>
+                {comparison.gap === 0 ? "At the residual" :
+                  money.format(Math.abs(comparison.gap)) + (comparison.gap < 0 ? " above" : " below") + " the residual"}
+                {" · "}{fmtPct(comparison.margin)} margin at asking price
+              </p>
+            )}
+          </div>
+        </div>
+        <p className="mt-2 text-xs text-[var(--text-muted)]">
+          Includes {money.format(model.fees)} in modeled impact fees. The comparison changes only the land price.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -146,7 +196,7 @@ function WholesaleHero({ report }: { report: ZoningReportData }) {
   const mao = hasComps ? adv * 0.7 : 0;
   const repairEst = hasComps ? adv * 0.1 : 0;
   const fee = hasComps ? Math.min(adv * 0.05, 15000) : 0;
-  const dom = comp?.comparables ? calcMedianDOM(comp.comparables) : null;
+  const saleAge = comp?.comparables ? medianSaleAge(comp.comparables) : null;
 
   return (
     <MetricGrid
@@ -155,7 +205,7 @@ function WholesaleHero({ report }: { report: ZoningReportData }) {
         { label: "MAO (70%)", value: hasComps ? fmt(mao) : "No recent comps", highlight: hasComps },
         { label: "Repair Est.", value: hasComps ? fmt(repairEst) : "—", subtext: hasComps ? "~10% of ARV" : undefined },
         { label: "Assignment Fee", value: hasComps ? fmt(fee) : "—", subtext: hasComps ? "~5% cap $15K" : undefined },
-        { label: "Comp DOM", value: dom !== null ? `${dom}d` : "No recent comps", subtext: dom !== null ? "median days" : undefined },
+        { label: "Comp Sale Age", value: saleAge !== null ? `${saleAge}d` : "No recent comps", subtext: saleAge !== null ? "median days since sale" : undefined },
       ]}
     />
   );
@@ -211,7 +261,7 @@ function CreativeFinanceHero({ report }: { report: ZoningReportData }) {
           },
           {
             label: "Monthly CF",
-            value: monthlyCF !== null ? fmt(monthlyCF, monthlyCF >= 0 ? "$" : "-$") : "Enter pmt",
+            value: monthlyCF !== null ? money.format(monthlyCF) : "Enter pmt",
             highlight: monthlyCF !== null && monthlyCF > 0,
             subtext: monthlyCF !== null ? `rent ~${fmt(Math.round(estMonthlyRent))}` : undefined,
           },
@@ -234,7 +284,7 @@ function CreativeFinanceHero({ report }: { report: ZoningReportData }) {
 
 function HybridHero({ report }: { report: ZoningReportData }) {
   const da = report.density_analysis;
-  const pf = report.pro_forma;
+  const model = residualModel(report);
   const comp = report.comp_analysis;
   const pr = report.property_record;
 
@@ -245,7 +295,7 @@ function HybridHero({ report }: { report: ZoningReportData }) {
   const maxUnits = da?.max_units ?? 0;
   const mv = pr?.market_value ?? 0;
   const arv = comp?.adv_per_unit ?? comp?.estimated_land_value ?? 0;
-  const maxOffer = pf?.max_land_price ?? 0;
+  const maxOffer = model.available && !model.provisional ? Math.max(0, model.pf.max_land_price) : 0;
 
   const rate = parseFloat(existingRate) || 0;
   const balance = parseFloat(mortgageBalance.replace(/,/g, "")) || 0;
@@ -290,7 +340,7 @@ function HybridHero({ report }: { report: ZoningReportData }) {
           { label: "Cash to Close", value: cashToClose !== null ? fmt(cashToClose) : "Enter bal." },
           {
             label: "Combined CF",
-            value: combinedCF !== null ? fmt(Math.round(combinedCF)) : estMonthlyRent === null ? "No comp data" : "Enter pmt",
+            value: combinedCF !== null ? money.format(combinedCF) : estMonthlyRent === null ? "No comp data" : "Enter pmt",
             highlight: combinedCF !== null && combinedCF > 0,
             subtext: combinedCF !== null ? "/month" : undefined,
           },
@@ -315,6 +365,8 @@ function HybridHero({ report }: { report: ZoningReportData }) {
 // ---------------------------------------------------------------------------
 
 export default function DealHeroCard({ report, dealType }: DealHeroCardProps) {
+  if (parcelIssue(report)) return null;
+  const parcelKey = [report.county, report.property_record?.folio, report.address].join("|");
   const DEAL_LABELS: Record<DealType, string> = {
     land_deal: "Land Deal Analysis",
     wholesale: "Wholesale Analysis",
@@ -340,10 +392,10 @@ export default function DealHeroCard({ report, dealType }: DealHeroCardProps) {
           </span>
         )}
       </div>
-      {dealType === "land_deal" && <LandDealHero report={report} />}
+      {dealType === "land_deal" && <LandDealHero key={parcelKey} report={report} />}
       {dealType === "wholesale" && <WholesaleHero report={report} />}
-      {dealType === "creative_finance" && <CreativeFinanceHero report={report} />}
-      {dealType === "hybrid" && <HybridHero report={report} />}
+      {dealType === "creative_finance" && <CreativeFinanceHero key={parcelKey} report={report} />}
+      {dealType === "hybrid" && <HybridHero key={parcelKey} report={report} />}
     </div>
   );
 }
