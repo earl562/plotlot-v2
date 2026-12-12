@@ -83,7 +83,11 @@ jobs:
           python-version: "3.12"
           cache-dependency-glob: plotlot/uv.lock
       - run: uv sync --frozen --extra dev --extra eval
+      - name: Prepare the isolated test schema
+        run: uv run alembic upgrade head
       - run: uv run python -m pytest tests/unit/ -v --tb=short
+      - name: Check offline parcel scores on recorded cases
+        run: uv run python -m pytest tests/eval/test_eval_scorers.py tests/eval/test_eval_offline.py -q --tb=short
 
   frontend-quality:
     name: Frontend Quality
@@ -115,7 +119,8 @@ jobs:
 
   playwright-no-db:
     name: Playwright No-DB
-    runs-on: ubuntu-latest
+    # The locked Playwright release cannot install Chromium on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     needs: [frontend-quality]
     defaults:
@@ -146,7 +151,7 @@ jobs:
 
   playwright-db:
     name: Playwright DB-Backed
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [backend-unit, frontend-quality]
     services:
@@ -231,7 +236,7 @@ jobs:
 
   repository-pair:
     name: Repository Pair Release Gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     needs: [backend-unit, frontend-quality, playwright-no-db, playwright-db]
     services:
