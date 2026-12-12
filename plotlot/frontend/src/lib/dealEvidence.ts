@@ -61,7 +61,10 @@ export function residualModel(report: ZoningReportData) {
   const basis = compBacked ? "Comparable sales" : pf.adv_source === "regional_default" ? "Regional estimate"
     : pf.adv_source === "override" ? "Entered estimate" : "Unconfirmed sale value";
   const verifiedYield = density.origin === "local_authority" || report.extraction_verification?.overall === "verified";
-  const provisional = !compBacked || !verifiedYield || !!report.extraction_verification?.offer_is_provisional ||
+  // Local crosswalks can explain a different assessor code. Require confirmation before export.
+  const assessorCode = report.property_record?.zoning_code?.trim().toLowerCase();
+  const districtDiffers = !!assessorCode && assessorCode !== report.zoning_district.trim().toLowerCase();
+  const provisional = !compBacked || !verifiedYield || districtDiffers || !!report.extraction_verification?.offer_is_provisional ||
     report.confidence === "low" || !!report.warnings?.length || !!report.extraction_verification?.warnings?.length;
   return { available: true as const, pf, fees, basis, provisional, targetMargin: 100 * pf.builder_margin / gdv };
 }

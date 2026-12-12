@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ZoningReportData } from "@/lib/api";
 import { compareAsk, parcelIssue, reportEnvelope, reportForExport, residualModel } from "@/lib/dealEvidence";
+import PropertyIntelligence from "@/components/PropertyIntelligence";
 import SiteRiskCard from "@/components/SiteRiskCard";
 import DealHeroCard from "@/components/DealHeroCard";
 import { ParcelEvidence, ProFormaSection } from "@/components/ReportShared";
@@ -74,6 +75,9 @@ describe("land deal evidence", () => {
     pf.impact_fees = 0;
     expect(residualModel(report).available).toBe(false);
     pf.impact_fees = 40000;
+    report.property_record!.zoning_code = "OTHER";
+    expect(residualModel(report)).toMatchObject({ available: true, provisional: true });
+    expect(reportForExport(report).pro_forma).toBeNull();
     report.property_record!.county = "Palm Beach";
     expect(parcelIssue(report)).toMatch(/county/i);
     expect(residualModel(report).available).toBe(false);
@@ -104,6 +108,18 @@ describe("land deal evidence", () => {
     }} />);
     expect(screen.getByText("High Risk")).toBeInTheDocument();
     expect(screen.getByText("AE")).toBeInTheDocument();
+  });
+
+  it("does not promise a subdivision or approve an undersized lot", () => {
+    const report = example();
+    report.numeric_params!.min_lot_area_per_unit_sqft = 6000;
+    const { rerender } = render(<PropertyIntelligence report={report} />);
+    expect(screen.getByText(/below the area per unit/i)).toBeInTheDocument();
+    expect(screen.queryByText(/meets minimum/i)).toBeNull();
+    report.numeric_params!.min_lot_area_per_unit_sqft = 2000;
+    rerender(<PropertyIntelligence report={{ ...report }} />);
+    expect(screen.getByText(/Check subdivision rules/i)).toBeInTheDocument();
+    expect(screen.queryByText(/conforming lots/i)).toBeNull();
   });
 
   it("preserves a zero setback and never infers dimensions from area", () => {

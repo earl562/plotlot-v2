@@ -1,6 +1,7 @@
 "use client";
 
-import { ZoningReportData } from "@/lib/api";
+import { parcelIssue, reportEnvelope } from "@/lib/dealEvidence";
+import type { ZoningReportData } from "@/lib/api";
 
 interface PropertyIntelligenceProps {
   report: ZoningReportData;
@@ -24,13 +25,9 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
   const lotSize = report.density_analysis?.lot_size_sqft || report.property_record?.lot_size_sqft || 0;
   const buildingArea = report.property_record?.building_area_sqft || 0;
   const far = report.numeric_params?.far || null;
-  const lotCoveragePct = report.numeric_params?.max_lot_coverage_pct || null;
   const minLotSize = report.numeric_params?.min_lot_area_per_unit_sqft || 0;
-  const lotWidth = report.density_analysis?.lot_width_ft || report.numeric_params?.min_lot_width_ft || 0;
-  const lotDepth = report.density_analysis?.lot_depth_ft || 0;
-  const setbackFront = report.numeric_params?.setback_front_ft || 0;
-  const setbackSide = report.numeric_params?.setback_side_ft || 0;
-  const setbackRear = report.numeric_params?.setback_rear_ft || 0;
+  const envelope = reportEnvelope(report);
+  const issue = parcelIssue(report);
 
   // --- Utilization Analysis ---
   let maxBuildable = 0;
@@ -38,28 +35,20 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
   if (far && far > 0 && lotSize > 0) {
     maxBuildable = far * lotSize;
     utilizationLabel = `FAR ${far} x ${lotSize.toLocaleString()} sqft`;
-  } else if (lotCoveragePct && lotCoveragePct > 0 && lotSize > 0) {
-    maxBuildable = (lotCoveragePct / 100) * lotSize;
-    utilizationLabel = `${lotCoveragePct}% coverage x ${lotSize.toLocaleString()} sqft`;
   }
   const currentPct = maxBuildable > 0 && buildingArea > 0 ? (buildingArea / maxBuildable) * 100 : 0;
   const upside = maxBuildable > 0 && buildingArea > 0 ? maxBuildable - buildingArea : 0;
-  const showUtilization = maxBuildable > 0 && buildingArea > 0;
+  const showUtilization = !issue && maxBuildable > 0 && buildingArea > 0;
 
   // --- Lot Analysis ---
-  const excessPct = minLotSize > 0 && lotSize > 0 ? ((lotSize - minLotSize) / minLotSize) * 100 : 0;
-  const subdivisible = minLotSize > 0 && lotSize >= 2 * minLotSize;
-  const subdivisibleLots = minLotSize > 0 ? Math.floor(lotSize / minLotSize) : 0;
-  const buildableFootprint = lotWidth > 0 && lotDepth > 0
-    ? Math.max(0, lotWidth - 2 * setbackSide) * Math.max(0, lotDepth - setbackFront - setbackRear)
-    : 0;
-  const maxStories = report.numeric_params?.max_stories || null;
-  const showLotAnalysis = lotSize > 0 && minLotSize > 0;
+  const showLotAnalysis = !issue && lotSize > 0 && minLotSize > 0;
+  const buildableFootprint = envelope ? envelope.width * envelope.depth : 0;
+  const areaSupportsMultipleUnits = showLotAnalysis && lotSize >= 2 * minLotSize;
 
   // --- Risk Flags ---
   const flags: Flag[] = [];
 
-  // Non-conforming check
+  // Flag a discrepancy for review. A code comparison cannot establish legal conformity.
   if (report.property_record?.zoning_code && report.zoning_district) {
     const prZoning = report.property_record.zoning_code.trim().toLowerCase();
     const reportZoning = report.zoning_district.trim().toLowerCase();
@@ -80,7 +69,7 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
   }
 
   if (report.property_record?.year_built && report.property_record.year_built > 0 && report.property_record.year_built < 1970) {
-    flags.push({ severity: "warning", text: `Structure built in ${report.property_record.year_built} — predates modern zoning codes` });
+    flags.push({ severity: "warning", text: `Structure built in ${report.property_record.year_built} — check permit history and current use` });
   }
 
   if (report.property_record?.owner) {
@@ -101,16 +90,12 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
     const prZoning = report.property_record.zoning_code.trim().toLowerCase();
     const reportZoning = report.zoning_district.trim().toLowerCase();
     if (prZoning === reportZoning) {
-      flags.push({ severity: "positive", text: "Conforming use — zoning codes match across data sources" });
+      flags.push({ severity: "positive", text: "Assessor and report zoning codes match" });
     }
   }
 
-  if (excessPct > 10) {
-    flags.push({ severity: "positive", text: `Lot exceeds minimum size by ${Math.round(excessPct)}%` });
-  }
-
-  if (currentPct > 0 && currentPct < 80) {
-    flags.push({ severity: "positive", text: `Only ${Math.round(currentPct)}% of maximum buildable area utilized` });
+  if (showUtilization && currentPct > 0 && currentPct < 80) {
+    flags.push({ severity: "positive", text: `Only ${Math.round(currentPct)}% of the FAR allowance used` });
   }
 
   // --- Smart Next Steps ---
@@ -118,18 +103,17 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
   const municipality = report.municipality || "municipality";
   const hasZoningMismatch = flags.some((f) => f.text.includes("Zoning mismatch"));
   const hasCorporateOwner = flags.some((f) => f.text.includes("Corporate owner"));
-  const hasPreModern = flags.some((f) => f.text.includes("predates"));
+  const hasPreModern = flags.some((f) => f.text.includes("check permit history"));
 
   const nextSteps = [
     { text: `Pull title search${report.property_record?.folio ? ` (Folio: ${report.property_record.folio})` : ""}`, show: true },
     { text: "Check FEMA flood zone designation", show: true },
     { text: `Verify zoning with ${municipality} planning department`, show: report.confidence !== "high" },
-    { text: `Review non-conforming status with ${county} County DERM/RER`, show: hasZoningMismatch },
-    { text: "Review abandonment rule — 180+ days vacancy = loss of non-conforming rights", show: hasZoningMismatch },
+    { text: `Resolve the zoning discrepancy with the planning office in ${municipality}`, show: hasZoningMismatch },
     { text: `Obtain zoning verification letter from ${municipality}`, show: report.confidence === "low" },
     { text: "Review corporate structure for assignment feasibility", show: hasCorporateOwner },
     { text: "Order property condition assessment (pre-1970 structure)", show: hasPreModern },
-    { text: `Investigate subdivision potential with ${county} County planning dept`, show: subdivisible },
+    { text: `Check subdivision rules, frontage and access with the planning office in ${municipality}`, show: areaSupportsMultipleUnits },
     { text: `Verify address with ${county} County property appraiser`, show: !report.property_record },
   ].filter((s) => s.show);
 
@@ -156,7 +140,7 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
             </div>
             {upside > 0 && (
               <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                +{Math.round(upside).toLocaleString()} sqft additional development capacity
+                +{Math.round(upside).toLocaleString()} sqft below the FAR limit before other constraints
               </div>
             )}
           </div>
@@ -168,22 +152,15 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
         <div className="space-y-2">
           <h4 className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Lot Analysis</h4>
           <div className="rounded-lg bg-stone-50 dark:bg-stone-800/50 p-3 space-y-1.5 text-xs text-stone-600 dark:text-stone-400">
-            {excessPct > 0 ? (
-              <p>Lot exceeds minimum by {Math.round(excessPct)}% ({lotSize.toLocaleString()} vs {minLotSize.toLocaleString()} sqft required)</p>
-            ) : (
-              <p>Lot meets minimum size requirement ({lotSize.toLocaleString()} sqft, {minLotSize.toLocaleString()} sqft required)</p>
-            )}
-            {subdivisible ? (
-              <p className="font-medium text-amber-700 dark:text-amber-400">
-                Potential subdivision into {subdivisibleLots} conforming lots (would need {(subdivisibleLots * minLotSize).toLocaleString()} sqft)
-              </p>
-            ) : minLotSize > 0 ? (
-              <p>Not subdivisible (would need {(2 * minLotSize).toLocaleString()} sqft for 2 conforming lots)</p>
-            ) : null}
+            <p>
+              {lotSize < minLotSize
+                ? `Lot is ${(minLotSize - lotSize).toLocaleString()} sqft below the area per unit.`
+                : `Lot area reaches the ${minLotSize.toLocaleString()} sqft per-unit threshold.`}
+            </p>
+            <p>Area alone does not establish subdivision eligibility.</p>
             {buildableFootprint > 0 && (
               <p>
-                Buildable envelope: {Math.round(buildableFootprint).toLocaleString()} sqft footprint
-                {maxStories ? ` x ${maxStories} stories` : ""}
+                Rectangular setback envelope · {Math.round(buildableFootprint).toLocaleString()} sqft before other limits stories` : ""}
               </p>
             )}
           </div>
