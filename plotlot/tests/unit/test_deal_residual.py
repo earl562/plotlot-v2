@@ -109,3 +109,51 @@ def test_land_sales_are_not_finished_unit_sales(duplex):
     assert screened.residual_basis != "comps"
     for render in (_format_grounded_analysis, serialize_analysis_report):
         assert render(duplex)["valuation"]["offer_is_provisional"]
+
+
+def test_density_source_uses_parcel_authority_and_units_per_acre(duplex):
+    from plotlot.api.chat import _build_source_answer
+
+    duplex.extraction_verification.fields = [
+        FieldVerification(
+            field="far",
+            label="FAR",
+            source_value=2,
+            status="verified",
+            citation="Other rule",
+            section="Unrelated section",
+        ),
+        FieldVerification(
+            field="max_density_units_per_acre",
+            label="Maximum density",
+            source_value=10,
+            status="verified",
+            citation="10 units per acre",
+            section="Test table D",
+        ),
+    ]
+    payload = _format_grounded_analysis(duplex)
+    answer = _build_source_answer(payload)
+    assert "Unincorporated Miami-Dade" in answer
+    assert "San Diego" not in answer
+    assert "Test table D" in answer and "Unrelated section" not in answer
+    assert "10 units/acre" in answer and "sqft/unit" not in answer
+    assert "2 units" in answer
+    payload["by_right"]["verified_drivers"].pop()
+    assert _build_source_answer(payload) is None
+
+
+def test_unreconciled_driver_cannot_substantiate_a_different_count(duplex):
+    from plotlot.api.chat import _build_source_answer
+
+    duplex.extraction_verification.fields = [
+        FieldVerification(
+            field="max_density_units_per_acre",
+            label="Density",
+            source_value=4,
+            status="verified",
+            citation="4 units per acre",
+        )
+    ]
+    # 4 units per acre on 10,000 square feet cannot corroborate a two-unit claim.
+    assert _build_source_answer(_format_grounded_analysis(duplex)) is None

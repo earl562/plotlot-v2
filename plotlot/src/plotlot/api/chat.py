@@ -12,6 +12,7 @@ Uses SSE streaming for real-time token delivery + tool status events.
 
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -1628,7 +1629,11 @@ def _build_active_analysis_context(payload: dict) -> str:
         if val.get("exit_value_formula"):
             lines.append(f"Exit value: {val['exit_value_formula']}")
         elif val.get("adv_per_unit") is not None:
-            adv_note = "" if val.get("adv_source") == "comps" else " [regional estimate, no comps]"
+            adv_note = (
+                " [regional estimate, no comps]"
+                if val.get("adv_source") == "regional_default"
+                else ""
+            )
             lines.append(
                 f"After-development value PER UNIT (exit): ${val['adv_per_unit']:,.0f} "
                 f"(source: {val.get('adv_source', 'n/a')}){adv_note} — this is per unit, "
@@ -1907,80 +1912,82 @@ def _build_source_answer(payload: dict) -> str | None:
     driver, so the caller falls back to the model (whose policy tells it to say the
     section wasn't captured rather than invent one).
     """
+    from plotlot.pipeline.calculator import SQFT_PER_ACRE
+
     by_right = payload.get("by_right") or {}
-    drivers = by_right.get("verified_drivers") or []
-    verified = [d for d in drivers if d.get("status") == "verified" and d.get("citation")]
-    if not verified:
+    governing = by_right.get("governing_constraint") or ""
+    # Older saved analyses stored the field name instead of the calculator key.
+    field = {
+        "density": "max_density_units_per_acre",
+        "max_density_units_per_acre": "max_density_units_per_acre",
+        "min_lot_area": "min_lot_area_per_unit_sqft",
+        "min_lot_area_per_unit_sqft": "min_lot_area_per_unit_sqft",
+    }.get(governing)
+    if not field:
+        return None
+    matches = [
+        d
+        for d in by_right.get("verified_drivers") or []
+        if d.get("field") == field
+        and d.get("status") == "verified"
+        and (d.get("citation") or "").strip()
+    ]
+    if len(matches) != 1:
+        return None
+    driver = matches[0]
+    section = (driver.get("section") or "").strip()
+    citation = driver["citation"].strip().strip("•").strip()
+    authority = (payload.get("municipality") or "").strip()
+    if not citation:
+        return None
+    quote = f'> "{citation}"' + (f" — {section}" if section else "")
+    if not authority:
+        return (
+            f"**VERIFIED excerpt**\n\n{quote}\n\nConfirm which jurisdiction governs the parcel "
+            "before relying on a unit count."
+        )
+    max_units = by_right.get("max_units")
+    if max_units is None:
+        return (
+            f"**{authority} — cited rule**\n\n{quote}\n\nUnit count withheld pending verification."
+        )
+
+    lot = payload.get("lot_size_sqft") or 0
+    src_val = driver.get("source_value") or 0
+    if not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in (lot, src_val)):
+        return None
+    if field == "max_density_units_per_acre":
+        raw = src_val * (lot / SQFT_PER_ACRE)
+        formula = f"{lot:,.2f} sqft ÷ {SQFT_PER_ACRE:,} sqft/acre × {src_val:g} units/acre"
+    else:
+        raw = lot / src_val
+        formula = f"{lot:,.2f} sqft ÷ {src_val:,g} sqft/unit"
+    if not math.isfinite(raw) or math.floor(raw) != max_units:
         return None
 
-    max_units = by_right.get("max_units")
     zoning = payload.get("zoning_code") or "this zone"
-    lot = payload.get("lot_size_sqft")
-    lot_source = payload.get("lot_size_source") or ""
-    lot_confirmed = lot_source == "assessor"
-    lot_unconfirmed = lot_source == "geometry"
-
-    # Prefer the driver matching the governing constraint, else the first verified.
-    governing = by_right.get("governing_constraint") or ""
-    driver = next((d for d in verified if d.get("field") == governing), verified[0])
-    citation = (driver.get("citation") or "").strip().strip("•").strip()
-    section = (driver.get("section") or "").strip()
-    src_val = driver.get("source_value")
-    label = driver.get("label") or driver.get("field") or "the governing constraint"
-
     lines = [
-        f"**Source for the {max_units}-unit by-right count — {zoning}**",
+        f"**Source for the {max_units}-unit by-right count — {authority}, {zoning}**",
         "",
-        "This is source-verified: the count matches the exact San Diego Municipal "
-        "Code sentence PlotLot retrieved for this parcel.",
+        quote,
         "",
-        f'> "{citation}"' + (f"  — {section}" if section else ""),
-        "",
+        f"{formula} = {raw:.2f} → **{max_units} units** (rounded down)",
     ]
-    if src_val and lot:
-        lot_label = (
-            "county assessor — legal lot"
-            if lot_confirmed
-            else "GIS polygon ESTIMATE — confirm with assessor"
-            if lot_unconfirmed
-            else "lot area"
-        )
-        lines.append(f"- Governing constraint: {label} — {src_val:,.0f} sqft of lot area per unit")
-        lines.append(f"- Lot area: {lot:,.0f} sqft ({lot_label})")
+    if payload.get("lot_size_source") == "geometry":
         lines.append(
-            f"- Math: {lot:,.0f} sqft lot ÷ {src_val:,.0f} sqft/unit = "
-            f"{lot / src_val:.2f} → **{max_units} units** (rounded down)"
+            "The rule is VERIFIED. The count is **PROVISIONAL** because the area comes "
+            "from a GIS polygon. Confirm it with the county assessor."
         )
-    if lot_unconfirmed:
-        lines.append(
-            "- Status: the density **rule** is VERIFIED against the ordinance, but the "
-            "lot area is a GIS parcel-polygon estimate, not the recorded legal lot — so "
-            f"the {max_units}-unit count is **PROVISIONAL** until the lot is confirmed "
-            "with the county assessor (a different lot area changes the count)."
-        )
+    elif by_right.get("offer_is_provisional"):
+        lines.append("The count remains **PROVISIONAL** pending verification of its inputs.")
     else:
-        lines.append("- Verification status: **VERIFIED** against the retrieved ordinance text")
-    if section:
-        lines.append(
-            f"\nThe quote above is the verbatim ordinance sentence from {section} — I'm "
-            "not adding a finer subsection number or wording beyond what the retrieved "
-            "text contains."
-        )
-    else:
-        lines.append(
-            "\nThe retrieved text didn't carry a section label, so I'm citing the "
-            "sentence itself rather than guessing a subsection number."
-        )
+        lines.append("Verification status: **VERIFIED** against the retrieved ordinance text")
 
-    # Honest provenance on the financial side — the unit count is verified, but the
-    # exit/residual are regional estimates unless real comps were found.
     val = payload.get("valuation") or {}
-    if val.get("adv_source") and val.get("adv_source") != "comps":
-        lines.append(
-            "\nNote: the unit count is verified, but the financial figures (exit value, "
-            "residual) are regional estimates — no local sold-unit comps were found — so "
-            "treat those as estimates, not appraised."
-        )
+    if val.get("residual_issue"):
+        lines.append(f"Residual withheld. {val['residual_issue']}")
+    elif val.get("adv_basis"):
+        lines.append(val["adv_basis"])
     return "\n".join(lines)
 
 
