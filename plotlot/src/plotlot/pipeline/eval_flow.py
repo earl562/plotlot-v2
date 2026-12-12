@@ -9,6 +9,7 @@ Usage:
 
 import json
 import logging
+import math
 import sys
 from pathlib import Path
 
@@ -23,7 +24,10 @@ GOLDEN_DATA_PATH = (
 DEFAULT_THRESHOLDS = {
     "report_completeness/mean": 0.7,
     "numeric_extraction_accuracy/mean": 0.7,
-    "municipality_match/mean": 0.8,
+    "municipality_match/mean": 1.0,
+    "zoning_district_match/mean": 1.0,
+    "max_units_match/mean": 1.0,
+    "governing_constraint_match/mean": 1.0,
     "confidence_acceptable/mean": 0.7,
 }
 
@@ -50,10 +54,57 @@ def run_scorers(golden_data: list[dict]) -> dict:
     sys.path.insert(0, str(GOLDEN_DATA_PATH.parent.parent.parent))
     from tests.eval.scorers import ALL_SCORERS
 
-    result = mlflow.genai.evaluate(data=golden_data, scorers=ALL_SCORERS)
+    # Expected abstentions are checked separately. These scorers require a report.
+    reports = [row for row in golden_data if not row["expectations"].get("expect_error")]
+    result = mlflow.genai.evaluate(data=reports, scorers=ALL_SCORERS)
+    if result.result_df is None or len(result.result_df) != len(reports):
+        logger.error("Evaluation did not return one result per required report")
+        return {}
     metrics = result.metrics or {}
     logger.info("Eval metrics: %s", metrics)
     return metrics
+
+
+def check_cases(data: list[dict]) -> bool:
+    """Reject critical mismatches even when aggregate scores look healthy."""
+    if not data:
+        logger.error("No cases to evaluate")
+        return False
+    seen: set[str] = set()
+    passed = True
+    for row in data:
+        address = row.get("inputs", {}).get("address")
+        expected = row.get("expectations")
+        if not address or address in seen or not expected or "outputs" not in row:
+            logger.error("Invalid or duplicate evaluation case: %r", address)
+            return False
+        seen.add(address)
+        actual = row["outputs"]
+        if expected.get("expect_error"):
+            if actual is not None:
+                logger.error("%s: expected abstention", address)
+                passed = False
+            continue
+        if not isinstance(actual, dict) or not expected.get("county"):
+            logger.error("%s: missing report or expected jurisdiction", address)
+            return False
+        for key in (
+            "county",
+            "municipality",
+            "zoning_district",
+            "max_units",
+            "governing_constraint",
+        ):
+            if key not in expected:
+                continue
+            value = actual.get(key)
+            target = expected[key]
+            if isinstance(target, str) and isinstance(value, str):
+                value, target = value.strip().casefold(), target.strip().casefold()
+            if isinstance(value, bool) or value != target:
+                logger.error("%s: %s expected %r, got %r", address, key, target, value)
+                passed = False
+    return passed
 
 
 def check_thresholds(
@@ -65,13 +116,20 @@ def check_thresholds(
     Returns:
         True if all thresholds pass, False otherwise.
     """
-    thresholds = thresholds or DEFAULT_THRESHOLDS
+    if thresholds is None:
+        thresholds = DEFAULT_THRESHOLDS
     passed = True
 
     for metric_name, min_value in thresholds.items():
         actual = metrics.get(metric_name)
-        if actual is None:
-            logger.warning("Threshold check: metric %r not found in results", metric_name)
+        if (
+            isinstance(actual, bool)
+            or not isinstance(actual, (int, float))
+            or not math.isfinite(actual)
+            or not 0 <= actual <= 1
+        ):
+            logger.error("Missing or invalid required metric %s: %r", metric_name, actual)
+            passed = False
             continue
         if actual < min_value:
             logger.error(
@@ -114,6 +172,8 @@ def eval_quality_check(
     mlflow.set_experiment(settings.mlflow_experiment_name)
 
     golden_data = load_golden_data()
+    if not check_cases(golden_data):
+        return False
     metrics = run_scorers(golden_data)
     passed = check_thresholds(metrics, thresholds)
 

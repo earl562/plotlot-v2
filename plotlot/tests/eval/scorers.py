@@ -17,34 +17,42 @@ _CONFIDENCE_LEVELS = {"high": 3, "medium": 2, "low": 1}
 
 
 @scorer
-def zoning_district_match(outputs: dict, expectations: dict) -> bool:
+def zoning_district_match(outputs: dict, expectations: dict) -> bool | None:
     """Exact match on zoning district code (case-insensitive)."""
+    if "zoning_district" not in expectations:
+        return None
     expected = expectations.get("zoning_district", "")
     actual = outputs.get("zoning_district", "")
     return bool(actual.strip().lower() == expected.strip().lower())
 
 
 @scorer
-def municipality_match(outputs: dict, expectations: dict) -> bool:
+def municipality_match(outputs: dict, expectations: dict) -> bool | None:
     """Exact match on municipality name (case-insensitive)."""
+    if "municipality" not in expectations:
+        return None
     expected = expectations.get("municipality", "")
     actual = outputs.get("municipality", "")
     return bool(actual.strip().lower() == expected.strip().lower())
 
 
 @scorer
-def max_units_match(outputs: dict, expectations: dict) -> bool:
+def max_units_match(outputs: dict, expectations: dict) -> bool | None:
     """Exact match on calculated max units."""
+    if "max_units" not in expectations:
+        return None
     expected = expectations.get("max_units")
     actual = outputs.get("max_units")
     if expected is None or actual is None:
         return False
-    return int(actual) == int(expected)
+    return not isinstance(actual, bool) and actual == expected
 
 
 @scorer
-def governing_constraint_match(outputs: dict, expectations: dict) -> bool:
+def governing_constraint_match(outputs: dict, expectations: dict) -> bool | None:
     """Exact match on governing constraint name."""
+    if "governing_constraint" not in expectations:
+        return None
     expected = expectations.get("governing_constraint", "")
     actual = outputs.get("governing_constraint", "")
     return bool(actual.strip().lower() == expected.strip().lower())
