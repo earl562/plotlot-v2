@@ -362,7 +362,7 @@ class ErrorResponse(BaseModel):
 class BuyBoxRequest(BaseModel):
     """A batch screening request: candidate addresses + acquisition criteria."""
 
-    addresses: list[str] = Field(..., description="Candidate addresses to screen")
+    addresses: list[str] = Field(..., max_length=100, description="Candidate addresses to screen")
     states: list[str] = []
     counties: list[str] = []
     zoning_prefixes: list[str] = Field(default=[], description='e.g. ["RM", "RD"]')
@@ -374,11 +374,11 @@ class BuyBoxRequest(BaseModel):
     require_verified: bool = Field(
         default=False, description="Drop deals whose buildable-unit drivers are unverified"
     )
-    max_results: int = 25
+    max_results: int = Field(default=25, ge=1, le=100)
     with_comps: bool = Field(
         default=False, description="Run live comps per address (slower); else regional ADV"
     )
-    concurrency: int = 4
+    concurrency: int = Field(default=4, ge=1, le=8)
 
 
 class ScreeningResultResponse(BaseModel):
@@ -387,8 +387,11 @@ class ScreeningResultResponse(BaseModel):
     address: str
     status: str = "rejected"
     score: float = 0.0
-    max_units: int = 0
-    max_land_price: float = 0.0
+    max_units: int | None = None
+    max_land_price: float | None = None
+    residual_basis: str = "unavailable"
+    flood_risk: str = "unknown"
+    yield_verified: bool = False
     zoning_district: str = ""
     county: str = ""
     state: str = ""

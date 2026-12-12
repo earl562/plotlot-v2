@@ -283,6 +283,9 @@ def _screening_row(result: Any) -> dict[str, Any]:
         "state": result.state,
         "lot_size_sqft": result.lot_size_sqft,
         "offer_is_provisional": result.offer_is_provisional,
+        "yield_verified": result.yield_verified,
+        "residual_basis": result.residual_basis,
+        "flood_risk": result.flood_risk,
         "reasons": list(result.reasons),
     }
 
@@ -358,8 +361,8 @@ async def handle_screen_properties(args: dict[str, Any], context: ToolContext) -
             for item in batch.errors[:5]
         ],
         "grounding_note": (
-            "Rankings come from the deterministic residual offer. "
-            "Rows marked offer_is_provisional rely on unverified unit drivers."
+            "Ranked by available residuals. Missing prices sort last. "
+            "Disclose the residual basis and flag provisional figures for verification."
         ),
     }
 

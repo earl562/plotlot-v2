@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from plotlot.api.security_middleware import TenantAuthorizationMiddleware
@@ -150,17 +151,19 @@ class CorrelationIDMiddleware(BaseHTTPMiddleware):
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Apply rate limiting to expensive API endpoints.
+    """Apply the shared request budget to interactive and batch analyses."""
 
-    Only enforced on /api/v1/analyze and /api/v1/chat — the two paths
-    that trigger LLM calls and could drive up costs if abused.
-    """
-
-    _rate_limited_prefixes = ("/api/v1/analyze", "/api/v1/chat")
+    _rate_limited_prefixes = ("/api/v1/analyze", "/api/v1/chat", "/api/v1/screen")
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path.startswith(self._rate_limited_prefixes):
-            await rate_limiter.check(request)
+            try:
+                await rate_limiter.check(request)
+            except HTTPException as exc:
+                # Middleware runs outside the route exception handler.
+                return JSONResponse(
+                    {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
+                )
         return await call_next(request)
 
 

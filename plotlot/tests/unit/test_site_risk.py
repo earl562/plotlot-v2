@@ -87,13 +87,28 @@ async def test_fema_x500_moderate_zone():
 
 
 @pytest.mark.asyncio
-async def test_fema_no_features_returns_minimal():
-    data = {"features": []}
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"features": []},
+        {"error": {"code": 503}},
+        {"features": [{"attributes": {}}]},
+        {"exceededTransferLimit": True, **_fema_response("X", sfha="F")},
+    ],
+)
+async def test_incomplete_fema_record_is_unknown(data):
+    with patch("httpx.AsyncClient", return_value=_mock_http(data)):
+        assert await _fetch_fema_flood_zone(32.7, -117.1) is None
+
+
+@pytest.mark.asyncio
+async def test_boundary_returns_highest_mapped_risk_regardless_of_feature_order():
+    data = _fema_response("X", sfha="F")
+    data["features"].extend(_fema_response("AE")["features"])
     with patch("httpx.AsyncClient", return_value=_mock_http(data)):
         result = await _fetch_fema_flood_zone(32.7, -117.1)
-    assert result is not None
-    assert result.zone == "X"
-    assert result.risk_level == "minimal"
+    assert result.zone == "AE"
+    assert result.risk_level == "high"
 
 
 @pytest.mark.asyncio

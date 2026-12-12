@@ -783,9 +783,8 @@ CHAT_TOOLS: list[dict[str, Any]] = [
                 "and return only the ones that fit the user's criteria, ranked by the "
                 "deterministic residual max land offer (best deals first). Use this when "
                 "the user has a LIST of parcels/addresses and asks which fit their box or "
-                "pencil best. Each address runs through the SAME grounded pipeline as "
-                "analyze_property (verified units + residual), so the rankings are "
-                "source-based, not estimated. Heavy operation — keep the list to ~20."
+                "pencil best. Cite the residual basis, flag provisional figures and "
+                "treat missing prices as unknown. Keep the list to about 20 addresses."
             ),
             "parameters": {
                 "type": "object",
@@ -2911,6 +2910,9 @@ async def _execute_screen_properties(args: dict) -> str:
             "county": r.county,
             "state": r.state,
             "offer_is_provisional": r.offer_is_provisional,
+            "yield_verified": r.yield_verified,
+            "residual_basis": r.residual_basis,
+            "flood_risk": r.flood_risk,
         }
 
     return json.dumps(
@@ -2926,9 +2928,8 @@ async def _execute_screen_properties(args: dict) -> str:
             ],
             "error_count": len(batch.errors),
             "grounding_note": (
-                "Rankings come from the deterministic residual offer on verified units. "
-                "Cite only these results. Deals marked offer_is_provisional have an "
-                "unverified unit count — flag them as provisional, not firm."
+                "Ranked by available residuals. Missing prices sort last. "
+                "Disclose the residual basis and flag provisional figures for verification."
             ),
         }
     )

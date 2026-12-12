@@ -22,8 +22,6 @@ from plotlot.pipeline.screening import BuyBox, ScreeningResult, screen_addresses
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/screen", tags=["screening"])
 
-_MAX_ADDRESSES = 100
-
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
@@ -47,7 +45,13 @@ def _to_buy_box(req: BuyBoxRequest) -> BuyBox:
 @router.post("")
 async def screen(req: BuyBoxRequest) -> StreamingResponse:
     """Screen candidate addresses against a buy box, streaming progress via SSE."""
-    addresses = [a.strip() for a in req.addresses if a and a.strip()][:_MAX_ADDRESSES]
+    # Keep the first spelling and avoid duplicate provider calls for pasted lists.
+    unique: dict[str, str] = {}
+    for raw in req.addresses:
+        address = " ".join(raw.split())
+        if address:
+            unique.setdefault(address.casefold(), address)
+    addresses = list(unique.values())
     buy_box = _to_buy_box(req)
 
     async def event_gen():
@@ -103,5 +107,9 @@ async def screen(req: BuyBoxRequest) -> StreamingResponse:
         except Exception as exc:  # surface batch-level failure to the client
             logger.exception("Batch screening failed")
             yield _sse("error", {"detail": str(exc)})
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     return StreamingResponse(event_gen(), media_type="text/event-stream")
