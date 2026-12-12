@@ -160,7 +160,7 @@ export default function PropertyIntelligence({ report }: PropertyIntelligencePro
             <p>Area alone does not establish subdivision eligibility.</p>
             {buildableFootprint > 0 && (
               <p>
-                Rectangular setback envelope · {Math.round(buildableFootprint).toLocaleString()} sqft before other limits stories` : ""}
+                Rectangular setback envelope · {Math.round(buildableFootprint).toLocaleString()} sqft before other limits
               </p>
             )}
           </div>
