@@ -7,6 +7,7 @@ import { springGentle } from "@/lib/motion";
 import type { DealType } from "./DealTypeSelector";
 import DealHeroCard from "./DealHeroCard";
 import ParcelViewer from "./ParcelViewer";
+import { parcelIssue, reportEnvelope, reportForExport } from "@/lib/dealEvidence";
 import DensityBreakdown from "./DensityBreakdown";
 import BuildingRenderViewer from "./BuildingRenderViewer";
 import DocumentGenerator from "./DocumentGenerator";
@@ -17,11 +18,12 @@ import SiteRiskCard from "./SiteRiskCard";
 import { useToast } from "./Toast";
 import ErrorBoundary from "./ErrorBoundary";
 import {
-  estimateLotDimensions,
+  ParcelEvidence,
+  DataRow,
+  CitationBadge,
   ComparableSalesSection,
   ProFormaSection,
 } from "./ReportShared";
-import type { SourceRefData } from "@/lib/api";
 
 type ReportTab = "property" | "zoning" | "analysis" | "deal";
 
@@ -47,39 +49,6 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-const WELL_INDEXED = new Set([
-  "miami gardens", "miami-dade county", "miami dade county",
-  "boca raton", "miramar", "fort lauderdale",
-]);
-
-function getCoverageLevel(report: ZoningReportData): "full" | "partial" | "unknown" {
-  const municipality = report.municipality;
-  if (!municipality) return "unknown";
-  if (report.confidence === "low" && !report.zoning_district && !report.numeric_params) {
-    return "partial";
-  }
-  return WELL_INDEXED.has(municipality.toLowerCase()) ? "full" : "partial";
-}
-
-function CoverageBadge({ report }: { report: ZoningReportData }) {
-  const level = getCoverageLevel(report);
-  if (level === "unknown") return null;
-  if (level === "full") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-        Full zoning coverage
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400">
-      <span className="text-[10px] leading-none">◐</span>
-      Partial coverage — zoning data may be limited
-    </span>
-  );
-}
-
 function ConfidenceBadge({ level }: { level: string }) {
   const colors: Record<string, string> = {
     high: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800",
@@ -90,59 +59,6 @@ function ConfidenceBadge({ level }: { level: string }) {
     <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider ${colors[level] || colors.low}`}>
       {level}
     </span>
-  );
-}
-
-function CitationBadge({ sourceRef, index }: { sourceRef: SourceRefData; index: number }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="relative inline-block">
-      <button
-        onClick={() => setOpen((p) => !p)}
-        className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-blue-100 text-[9px] font-bold text-blue-700 transition-colors hover:bg-blue-200 dark:bg-blue-900/40 dark:text-blue-400 dark:hover:bg-blue-800/40"
-        aria-label={`Source ${index + 1}: ${sourceRef.section_title}`}
-      >
-        {index + 1}
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-lg sm:w-80">
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              Source {index + 1}
-            </span>
-            <button onClick={() => setOpen(false)} className="text-[var(--text-muted)] hover:text-[var(--text-secondary)]">
-              <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-          {sourceRef.section_title && (
-            <p className="mb-1 text-xs font-medium text-[var(--text-primary)]">{sourceRef.section_title}</p>
-          )}
-          {sourceRef.section && (
-            <p className="mb-1 text-[10px] text-[var(--text-muted)]">{sourceRef.section}</p>
-          )}
-          {sourceRef.chunk_text_preview && (
-            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-              &ldquo;{sourceRef.chunk_text_preview}&rdquo;
-            </p>
-          )}
-        </div>
-      )}
-    </span>
-  );
-}
-
-function DataRow({ label, value, citation }: { label: string; value: string; citation?: SourceRefData & { index: number } }) {
-  if (!value || value === "null" || value === "undefined" || value === "Not specified") return null;
-  return (
-    <div className="flex justify-between gap-2 border-b border-[var(--border)] py-1.5">
-      <span className="shrink-0 text-xs text-[var(--text-muted)] sm:text-sm">{label}</span>
-      <span className="flex items-center gap-0.5 text-right text-xs font-medium text-[var(--text-primary)] sm:text-sm">
-        {value}
-        {citation && <CitationBadge sourceRef={citation} index={citation.index} />}
-      </span>
-    </div>
   );
 }
 
@@ -167,12 +83,6 @@ function UsesList({ title, uses, color }: { title: string; uses: string[] | stri
       </div>
     </div>
   );
-}
-
-function parseNumericFt(value: string | undefined | null): number {
-  if (!value) return 0;
-  const match = value.match(/[\d.]+/);
-  return match ? parseFloat(match[0]) : 0;
 }
 
 const TABS: { id: ReportTab; label: string; icon: React.ReactNode }[] = [
@@ -241,10 +151,8 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
   const [pdfLoading, setPdfLoading] = useState(false);
   const { toast } = useToast();
 
-  const setbackFront = report.numeric_params?.setback_front_ft || parseNumericFt(report.setbacks?.front);
-  const setbackSide = report.numeric_params?.setback_side_ft || parseNumericFt(report.setbacks?.side);
-  const setbackRear = report.numeric_params?.setback_rear_ft || parseNumericFt(report.setbacks?.rear);
-  const { lotWidth, lotDepth } = estimateLotDimensions(report);
+  const issue = parcelIssue(report);
+  const envelope = reportEnvelope(report);
 
   const handleDownloadPDF = useCallback(async () => {
     if (pdfLoading) return;
@@ -254,7 +162,7 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
       const resp = await fetch(`${API_URL}/api/v1/geometry/report/pdf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(report),
+        body: JSON.stringify(reportForExport(report)),
       });
       if (!resp.ok) throw new Error("PDF generation failed");
       const blob = await resp.blob();
@@ -289,18 +197,15 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
             <p className="mt-1 text-xs text-[var(--text-muted)] sm:text-sm">
               {report.municipality}, {report.county} County
             </p>
-            <div className="mt-2">
-              <CoverageBadge report={report} />
-            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <ConfidenceBadge level={report.confidence} />
+            {!issue && <ConfidenceBadge level={report.confidence} />}
             <button
               type="button"
               onClick={handleDownloadPDF}
-              disabled={pdfLoading}
+              disabled={pdfLoading || !!issue}
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--text-secondary)] active:scale-[0.98] disabled:opacity-50 sm:min-h-0 sm:min-w-0"
-              title="Download PDF report"
+              title={issue || "Download PDF report"}
             >
               {pdfLoading ? (
                 <svg aria-hidden="true" className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -317,6 +222,7 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
           </div>
         </div>
 
+        <ParcelEvidence report={report} />
         {/* Hero card — deal-type-specific */}
         <DealHeroCard report={report} dealType={dealType} />
       </div>
@@ -356,7 +262,7 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
             {/* Zoning district quick info */}
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-display text-3xl text-[var(--text-primary)] sm:text-4xl">{report.zoning_district}</span>
-              <CopyButton text={report.zoning_district} />
+              {report.zoning_district && <CopyButton text={report.zoning_district} />}
               <span className="text-sm text-[var(--text-muted)]">{report.zoning_description}</span>
             </div>
           </motion.div>
@@ -365,28 +271,22 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
         {/* Zoning Tab */}
         {activeTab === "zoning" && (
           <motion.div key="zoning" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={springGentle} className="space-y-6" data-testid="report-section-zoning">
-            {/* Partial coverage callout */}
-              {getCoverageLevel(report) === "partial" && !report.zoning_district && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
-                Zoning ordinance data isn&apos;t indexed for {report.municipality} yet.
-                Property record and comparable sales data are still available.
-              </div>
-            )}
             {/* Dimensional Standards */}
             <div className="space-y-1">
               <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
                 Dimensional Standards
                 {report.source_refs && report.source_refs.length > 0 && (
                   <span className="ml-2 text-[9px] font-normal normal-case text-blue-500">
-                    {report.source_refs.length} source{report.source_refs.length !== 1 ? "s" : ""}
+                    {report.source_refs.length} retrieved source{report.source_refs.length !== 1 ? "s" : ""}
+                    {report.source_refs.map((ref, index) => <CitationBadge key={index} sourceRef={ref} index={index} />)}
                   </span>
                 )}
               </h3>
-              <DataRow label="Max Height" value={report.max_height} citation={report.source_refs?.[0] ? { ...report.source_refs[0], index: 0 } : undefined} />
-              <DataRow label="Max Density" value={report.max_density} citation={report.source_refs?.[1] ? { ...report.source_refs[1], index: 1 } : undefined} />
-              <DataRow label="Floor Area Ratio" value={report.floor_area_ratio} citation={report.source_refs?.[2] ? { ...report.source_refs[2], index: 2 } : undefined} />
-              <DataRow label="Lot Coverage" value={report.lot_coverage} citation={report.source_refs?.[3] ? { ...report.source_refs[3], index: 3 } : undefined} />
-              <DataRow label="Min Lot Size" value={report.min_lot_size} citation={report.source_refs?.[4] ? { ...report.source_refs[4], index: 4 } : undefined} />
+              <DataRow label="Max Height" value={report.max_height} />
+              <DataRow label="Max Density" value={report.max_density} />
+              <DataRow label="Floor Area Ratio" value={report.floor_area_ratio} />
+              <DataRow label="Lot Coverage" value={report.lot_coverage} />
+              <DataRow label="Min Lot Size" value={report.min_lot_size} />
               <DataRow label="Parking" value={report.parking_requirements} />
             </div>
 
@@ -394,8 +294,8 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
             {report.setbacks && [report.setbacks.front, report.setbacks.side, report.setbacks.rear].some((v) => v && v !== "null") && (
               <div className="space-y-3">
                 <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">Setbacks</h3>
-                {lotWidth > 0 && lotDepth > 0 && (setbackFront > 0 || setbackSide > 0 || setbackRear > 0) && (
-                  <ErrorBoundary><SetbackDiagram lotWidth={lotWidth} lotDepth={lotDepth} setbackFront={setbackFront} setbackSide={setbackSide} setbackRear={setbackRear} /></ErrorBoundary>
+                {envelope && (
+                  <ErrorBoundary><SetbackDiagram lotWidth={envelope.lotWidth} lotDepth={envelope.lotDepth} setbackFront={envelope.front} setbackSide={envelope.side} setbackRear={envelope.rear} /></ErrorBoundary>
                 )}
                 <div className="grid grid-cols-3 gap-3">
                   {[
@@ -447,10 +347,8 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
         {activeTab === "analysis" && (
           <motion.div key="analysis" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={springGentle} className="space-y-6" data-testid="report-section-analysis">
             {/* Density Breakdown */}
-            {report.density_analysis && (() => {
-              const buildW = lotWidth > 0 ? Math.max(0, lotWidth - 2 * setbackSide) : 0;
-              const buildD = lotDepth > 0 ? Math.max(0, lotDepth - setbackFront - setbackRear) : 0;
-              const footprint = buildW > 0 && buildD > 0 ? buildW * buildD : 0;
+            {!issue && report.density_analysis && (() => {
+              const footprint = envelope ? envelope.width * envelope.depth : 0;
               const lotSize = report.density_analysis.lot_size_sqft || report.property_record?.lot_size_sqft || 0;
               const buildingArea = report.property_record?.building_area_sqft || 0;
               const coverageUsed = lotSize > 0 && buildingArea > 0 ? ((buildingArea / lotSize) * 100).toFixed(1) : null;
@@ -461,23 +359,25 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
             {(() => {
               const np = report.numeric_params;
               const da = report.density_analysis;
-              const buildW = Math.max(0, lotWidth - 2 * setbackSide);
-              const buildD = Math.max(0, lotDepth - setbackFront - setbackRear);
-              const lotSize = da?.lot_size_sqft || report.property_record?.lot_size_sqft || 0;
-              if (buildW <= 0 || buildD <= 0) return null;
+              if (!envelope || !da || !Number.isInteger(da.max_units) || da.max_units <= 0) {
+                return <p className="text-sm text-[var(--text-muted)]">A concept plan needs parcel dimensions, numeric setbacks and a positive unit count.</p>;
+              }
+              const lotSize = da.lot_size_sqft || report.property_record?.lot_size_sqft || 0;
+              if (lotSize <= 0) return null;
               return (
                 <div className="space-y-2">
-                  <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">Floor Plan</h3>
+                  <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">Concept floor plan</h3>
+                  <p className="text-xs text-[var(--text-muted)]">Rectangular approximation. Missing design inputs use defaults. Confirm site geometry and code limits before relying on this layout.</p>
                   <ErrorBoundary><FloorPlanViewer
-                    buildableWidthFt={buildW}
-                    buildableDepthFt={buildD}
-                    maxHeightFt={np?.max_height_ft || 35}
-                    maxStories={np?.max_stories || 2}
-                    maxLotCoveragePct={np?.max_lot_coverage_pct || 100}
-                    far={np?.far || 0}
-                    maxUnits={da?.max_units || 1}
-                    minUnitSizeSqft={np?.min_unit_size_sqft || 400}
-                    parkingPerUnit={np?.parking_spaces_per_unit || 2}
+                    buildableWidthFt={envelope.width}
+                    buildableDepthFt={envelope.depth}
+                    maxHeightFt={np?.max_height_ft ?? 35}
+                    maxStories={np?.max_stories ?? 2}
+                    maxLotCoveragePct={np?.max_lot_coverage_pct ?? 100}
+                    far={np?.far ?? 0}
+                    maxUnits={da.max_units}
+                    minUnitSizeSqft={np?.min_unit_size_sqft ?? 400}
+                    parkingPerUnit={np?.parking_spaces_per_unit ?? 2}
                     lotSizeSqft={lotSize}
                     propertyType={np?.property_type || "single_family"}
                     zoningDistrict={report.zoning_district}
@@ -487,16 +387,16 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
             })()}
 
             {/* AI Architectural Render */}
-            {lotWidth > 0 && lotDepth > 0 && (
+            {envelope && (report.density_analysis?.max_units ?? 0) > 0 && (
               <div className="space-y-2">
                 <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">AI Architectural Render</h3>
                 <ErrorBoundary><BuildingRenderViewer
-                  lotWidthFt={lotWidth}
-                  lotDepthFt={lotDepth}
-                  setbackFrontFt={setbackFront}
-                  setbackSideFt={setbackSide}
-                  setbackRearFt={setbackRear}
-                  maxHeightFt={report.numeric_params?.max_height_ft || 35}
+                  lotWidthFt={envelope.lotWidth}
+                  lotDepthFt={envelope.lotDepth}
+                  setbackFrontFt={envelope.front}
+                  setbackSideFt={envelope.side}
+                  setbackRearFt={envelope.rear}
+                  maxHeightFt={report.numeric_params?.max_height_ft ?? 35}
                   maxStories={report.numeric_params?.max_stories ?? undefined}
                   propertyType={report.numeric_params?.property_type ?? undefined}
                   maxUnits={report.density_analysis?.max_units ?? undefined}
@@ -536,7 +436,7 @@ export default function TabbedReport({ report, dealType }: TabbedReportProps) {
             )}
 
             {/* Land Pro Forma */}
-            {report.pro_forma && report.pro_forma.max_land_price > 0 && (
+            {!issue && report.pro_forma && (
               <div className="space-y-3">
                 <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">Land Pro Forma</h3>
                 <ProFormaSection report={report} />

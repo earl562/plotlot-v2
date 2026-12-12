@@ -1,5 +1,6 @@
 "use client";
 
+import { parcelIssue, reportForExport } from "@/lib/dealEvidence";
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Landmark } from "lucide-react";
@@ -157,6 +158,7 @@ function buildContextFromReport(report: ZoningReportData): Record<string, string
     ctx.hard_costs = report.pro_forma.hard_costs;
     ctx.soft_costs = report.pro_forma.soft_costs;
     ctx.builder_margin = report.pro_forma.builder_margin;
+    if (report.pro_forma.impact_fees != null) ctx.impact_fees = report.pro_forma.impact_fees;
     ctx.max_land_price = report.pro_forma.max_land_price;
     ctx.cost_per_door = report.pro_forma.cost_per_door;
     ctx.adv_per_unit = report.pro_forma.adv_per_unit;
@@ -170,6 +172,20 @@ function buildContextFromReport(report: ZoningReportData): Record<string, string
 }
 
 export default function DocumentGenerator({ report }: DocumentGeneratorProps) {
+  const issue = parcelIssue(report);
+  if (issue) return <p className="text-sm text-[var(--text-muted)]">{issue}</p>;
+  const safeReport = reportForExport(report);
+  return (
+    <>
+      {report.pro_forma && !safeReport.pro_forma && (
+        <p className="mb-2 text-xs text-[var(--text-muted)]">The model does not support a firm offer. The calculated price has been left out of document inputs.</p>
+      )}
+      <DocumentForm key={[report.county, report.property_record?.folio, safeReport.pro_forma?.max_land_price].join("|")} report={safeReport} />
+    </>
+  );
+}
+
+function DocumentForm({ report }: DocumentGeneratorProps) {
   const [documentType, setDocumentType] = useState("deal_summary");
   const [dealType, setDealType] = useState("land_deal");
   const [outputFormat, setOutputFormat] = useState("docx");
